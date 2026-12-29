@@ -6,10 +6,11 @@ import asyncio
 import io
 import json
 import os
+import subprocess
 from datetime import date
 
 from fastapi import FastAPI, Request, UploadFile, File
-from fastapi.responses import (FileResponse, JSONResponse, Response,
+from fastapi.responses import (FileResponse, JSONResponse, RedirectResponse, Response,
                                StreamingResponse)
 from fastapi.staticfiles import StaticFiles
 
@@ -17,10 +18,16 @@ import requests
 
 from starlette.background import BackgroundTask
 
-from . import backup, db, dictionary, jp, llm, prompts, scenarios, setup, stt, tts
+from . import backup, config, db, dictionary, jp, llm, prompts, scenarios, setup, stt, tts
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB = os.path.join(ROOT, "web")
+
+ALLOWED_PROVIDERS = [p for p in config.PROVIDERS if p in llm.PROVIDERS] or (
+    [] if config.PROVIDERS else list(llm.PROVIDERS))
+if not ALLOWED_PROVIDERS:  # a typo must not silently unlock every provider
+    raise RuntimeError(f"KAIWA_PROVIDERS has no known provider: {config.PROVIDERS}")
+DEFAULT_PROVIDER = ALLOWED_PROVIDERS[0]
 
 app = FastAPI(title="Kaiwa")
 db.init()
@@ -37,9 +44,9 @@ def current_model() -> str | None:
 
 def llm_config(provider: str | None = None) -> dict:
     """Active (or the given) provider's config for llm.chat_stream / llm.chat_json."""
-    provider = provider or setting("provider", "ollama")
-    if provider not in llm.PROVIDERS:
-        provider = "ollama"
+    provider = provider or setting("provider")
+    if provider not in ALLOWED_PROVIDERS:
+        provider = DEFAULT_PROVIDER
     if provider == "ollama":
         return {"provider": "ollama", "model": current_model(), "key": None}
     info = llm.PROVIDERS[provider]
@@ -64,6 +71,18 @@ def index():
 app.mount("/static", StaticFiles(directory=WEB), name="static")
 
 
+@app.get("/source")
+def source():
+    """The running version's source code, offered to network users under AGPL-3.0 section 13."""
+    try:
+        data = subprocess.run(["git", "archive", "--format=tar.gz", "--prefix=kaiwa/", "HEAD"],
+                              cwd=ROOT, capture_output=True, check=True, timeout=60).stdout
+    except (OSError, subprocess.SubprocessError):  # packaged app, not a git checkout
+        return RedirectResponse("https://github.com/yeshsanchez/Kaiwa")
+    return Response(data, media_type="application/gzip",
+                    headers={"Content-Disposition": 'attachment; filename="kaiwa-source.tar.gz"'})
+
+
 # ------------------------------------------------------------------- health
 
 @app.get("/api/health")
@@ -74,7 +93,7 @@ def health():
         "provider_label": llm.PROVIDERS[cfg["provider"]]["label"],
         "llm_ready": llm.not_ready_reason(cfg) is None,
         "ollama": llm.ollama_up(),
-        "claude_cli": llm.claude_cli_available(),
+        "claude_cli": "claude_cli" in ALLOWED_PROVIDERS and llm.claude_cli_available(),
         "model": cfg["model"],
         "models": llm.list_models(),
         "whisper": stt.available(),
@@ -93,6 +112,8 @@ def setup_hardware():
 @app.post("/api/setup/claude_test")
 def setup_claude_test():
     """One tiny call through the Claude CLI so the wizard can confirm it is installed and logged in."""
+    if "claude_cli" not in ALLOWED_PROVIDERS:
+        return {"ok": False, "error": "Claude CLI is disabled on this server"}
     try:
         llm.chat_json('Reply with exactly this JSON and nothing else: {"ok": true}',
                       llm_config("claude_cli"))
@@ -109,6 +130,9 @@ def setup_phone():
 @app.post("/api/setup/pull")
 async def setup_pull(req: Request):
     """SSE proxy of Ollama's model download so the wizard can show live progress."""
+    if config.GUEST:
+        return JSONResponse({"error": "model downloads are disabled on this server"},
+                            status_code=403)
     body = await req.json()
     name = (body.get("model") or "").strip()
     if not name:
@@ -135,7 +159,7 @@ def providers():
     """Provider catalog for the Settings UI (never returns the keys themselves)."""
     s = db.get_profile()["settings"]
     return {
-        "active": s.get("provider", "ollama"),
+        "active": llm_config()["provider"],
         "providers": [
             {
                 "id": pid,
@@ -146,7 +170,7 @@ def providers():
                 "model": (s.get(f"model_{pid}") if s.get(f"model_{pid}") in info["models"]
                           else info["models"][0]) if pid != "ollama" else s.get("model"),
             }
-            for pid, info in llm.PROVIDERS.items()
+            for pid, info in llm.PROVIDERS.items() if pid in ALLOWED_PROVIDERS
         ],
     }
 
@@ -164,7 +188,7 @@ def _safe_profile() -> dict:
 def get_profile():
     p = _safe_profile()
     s = p["settings"]
-    s.setdefault("provider", "ollama")
+    s["provider"] = llm_config()["provider"]
     s.setdefault("voice", tts.default_voice())
     s.setdefault("speed", 1.0)
     s.setdefault("intonation", 1.0)

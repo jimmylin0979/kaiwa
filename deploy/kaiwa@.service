@@ -1,0 +1,16 @@
+[Unit]
+Description=Kaiwa instance %i
+Wants=kaiwa-voicevox.service
+After=kaiwa-voicevox.service
+
+[Service]
+WorkingDirectory=@REPO@
+EnvironmentFile=%h/.config/kaiwa/%i.env
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# Loopback only: Tailscale Serve is the sole way in, so its access rules always apply.
+ExecStart=@REPO@/.venv/bin/python -m uvicorn server.main:app --host 127.0.0.1 --port ${KAIWA_PORT}
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target
