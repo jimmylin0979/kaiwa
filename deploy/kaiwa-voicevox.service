@@ -1,0 +1,11 @@
+[Unit]
+Description=VOICEVOX engine shared by all Kaiwa instances
+
+[Service]
+WorkingDirectory=@REPO@/vendor/linux-x64
+ExecStart=@REPO@/vendor/linux-x64/run --host 127.0.0.1 --port 50021
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

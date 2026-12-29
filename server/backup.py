@@ -12,14 +12,14 @@ import threading
 import time
 from datetime import datetime
 
-from . import db
+from . import config, db
 
 DEFAULT_DIR = os.path.join(os.path.expanduser("~"), "Documents", "Kaiwa Backups")
 KEEP = 8  # rotated copies to keep
 
 
 def backup_dir() -> str:
-    return db.get_setting("backup_dir") or DEFAULT_DIR
+    return config.BACKUP_DIR or db.get_setting("backup_dir") or DEFAULT_DIR
 
 
 def snapshot_to(path: str):

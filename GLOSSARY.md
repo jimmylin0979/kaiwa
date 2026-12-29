@@ -1,0 +1,21 @@
+# Kaiwa
+
+A private Japanese conversation tutor that people run on their own computer.
+
+## Language
+
+**Learner**:
+A person who practises Japanese with Kaiwa.
+_Avoid_: User, account
+
+**Instance**:
+One learner's own running Kaiwa, with its own profile, history, vocabulary and backups.
+_Avoid_: Tenant, account, server
+
+**Owner**:
+The person whose computer hosts the instances.
+_Avoid_: Admin
+
+**Guest instance**:
+An instance opened from a login other than the owner's main one, with server management turned off.
+_Avoid_: Shared instance

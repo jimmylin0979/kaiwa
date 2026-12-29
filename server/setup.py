@@ -8,6 +8,8 @@ import os
 import platform
 import subprocess
 
+from . import config
+
 
 def _ram_bytes() -> int | None:
     system = platform.system()
@@ -81,6 +83,8 @@ _TAILSCALE_PATHS = [
 
 def phone_info() -> dict:
     """Tailscale status for the 'use Kaiwa on your phone' guide."""
+    if config.PUBLIC_URL:
+        return {"installed": True, "running": True, "url": config.PUBLIC_URL}
     for ts in _TAILSCALE_PATHS:
         try:
             out = subprocess.check_output([ts, "status", "--json"], timeout=5,
