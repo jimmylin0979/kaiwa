@@ -71,8 +71,11 @@
         <button id="chat-back" class="icon-btn" title="Back"><svg class="icon"><use href="/static/icons.svg#arrow-left"/></svg></button>
         <div class="chat-title"><h2 id="chat-title">Free Chat</h2><small id="chat-sub"></small></div>
         <div class="chat-tools">
-          <label class="mini-toggle"><input type="checkbox" id="tgl-furigana" checked><span>ふりがな</span></label>
-          <label class="mini-toggle"><input type="checkbox" id="tgl-romaji"><span>romaji</span></label>
+          <button class="icon-btn aa-btn" title="Reading aids" aria-expanded="false" aria-controls="tgl-reading-opts">Aa</button>
+          <div class="reading-opts" id="tgl-reading-opts">
+            <label class="mini-toggle"><input type="checkbox" id="tgl-furigana" checked><span>ふりがな</span></label>
+            <label class="mini-toggle"><input type="checkbox" id="tgl-romaji"><span>romaji</span></label>
+          </div>
           <button id="end-session" class="btn danger small">End & Review</button>
         </div>
       </header>
@@ -92,8 +95,11 @@
         <button id="reader-back" class="icon-btn" title="Back"><svg class="icon"><use href="/static/icons.svg#arrow-left"/></svg></button>
         <div class="chat-title"><h2 id="reader-title">Story Time</h2><small id="reader-sub"></small></div>
         <div class="chat-tools">
-          <label class="mini-toggle"><input type="checkbox" id="rd-furigana" checked><span>ふりがな</span></label>
-          <label class="mini-toggle"><input type="checkbox" id="rd-romaji"><span>romaji</span></label>
+          <button class="icon-btn aa-btn" title="Reading aids" aria-expanded="false" aria-controls="rd-reading-opts">Aa</button>
+          <div class="reading-opts" id="rd-reading-opts">
+            <label class="mini-toggle"><input type="checkbox" id="rd-furigana" checked><span>ふりがな</span></label>
+            <label class="mini-toggle"><input type="checkbox" id="rd-romaji"><span>romaji</span></label>
+          </div>
           <button id="reader-end" class="btn danger small">End &amp; Review</button>
         </div>
       </header>

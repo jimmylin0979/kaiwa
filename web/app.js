@@ -41,6 +41,9 @@ function show(view) {
   $$(".view").forEach(v => v.classList.add("hidden"));
   $(`#view-${view}`).classList.remove("hidden");
   $$(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.view === view));
+  // phones hide the tab bar during a session, leaving more room for it
+  document.body.classList.toggle("in-session", view === "chat" || view === "reader");
+  closeReadingOpts();
   if (view === "home") loadHome();
   if (view === "review") loadReview();
   if (view === "vocab") loadVocab();
@@ -50,6 +53,18 @@ function show(view) {
   updateResumePill(view);
 }
 $$(".nav-btn").forEach(b => b.addEventListener("click", () => show(b.dataset.view)));
+
+/* phones tuck the furigana/romaji switches behind an "Aa" button */
+function closeReadingOpts() {
+  $$(".aa-btn").forEach(b => b.setAttribute("aria-expanded", "false"));
+}
+document.addEventListener("click", e => {
+  const btn = e.target.closest(".aa-btn");
+  if (!btn && e.target.closest(".reading-opts")) return;  // switching both shouldn't need reopening
+  const open = btn && btn.getAttribute("aria-expanded") !== "true";
+  closeReadingOpts();
+  if (open) btn.setAttribute("aria-expanded", "true");
+});
 
 /* an active chat isn't lost when you switch tabs — tap the pill to get back */
 const sessionView = () =>            // story sessions live in the reader, not chat
