@@ -76,3 +76,25 @@ def ai():
     fake = FakeOllama()
     yield fake
     fake.close()
+
+
+@pytest.fixture
+def jmdict(tmp_path):
+    """Give an instance a small JMdict; the real one is a download CI doesn't have."""
+    def word(kanji, kana, gloss, *pos):
+        return {"kanji": [{"text": kanji, "common": True}], "kana": [{"text": kana, "common": True}],
+                "sense": [{"gloss": [{"text": gloss}], "partOfSpeech": pos}]}
+
+    words = [word("寿司", "すし", "sushi", "n"), word("食べる", "たべる", "to eat", "v1"),
+             word("辛い", "からい", "spicy", "adj-i"), word("辛い", "つらい", "painful", "adj-i"),
+             word("飲む", "のむ", "to drink", "v5m", "vt")]
+    words += [word(f"魚{n}", f"さかな{n}", f"fish number {n}", "n") for n in range(12)]
+
+    def install():
+        (tmp_path / "models").mkdir(exist_ok=True)
+        (tmp_path / "data").mkdir(exist_ok=True)
+        (tmp_path / "models" / "jmdict-eng-test.json").write_text(json.dumps({"words": words}))
+        dictionary = sys.modules["server.dictionary"]
+        dictionary.ROOT = str(tmp_path)
+        dictionary.DB = str(tmp_path / "data" / "jmdict.db")
+    return install

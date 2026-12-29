@@ -417,11 +417,14 @@ async def hint(req: Request):
     return {"suggestions": suggestions}
 
 
-_POS_LABELS = {
-    "n": "noun", "v1": "ichidan verb", "v5": "godan verb", "adj-i": "い-adjective",
-    "adj-na": "な-adjective", "adv": "adverb", "exp": "expression", "prt": "particle",
-    "int": "interjection", "ctr": "counter", "aux-v": "auxiliary verb", "pn": "pronoun",
-}
+def _look_up(word: str, reading: str) -> dict | None:
+    """JMdict entry for a word as written, else for its dictionary form; `form` says which."""
+    entry = dictionary.lookup(word, reading)
+    if entry:
+        return {**entry, "form": word}
+    lemma = jp.lemma_of(word)
+    entry = dictionary.lookup(lemma) if lemma and lemma != word else None
+    return {**entry, "form": lemma} if entry else None
 
 
 @app.post("/api/word")
@@ -431,24 +434,23 @@ async def word(req: Request):
     sentence = body.get("sentence", "")
     info = jp.word_info(w)
 
-    # 1) JMdict: instant + accurate. Try surface form, then dictionary form.
-    entry = dictionary.lookup(w, info["reading"])
+    # 1) JMdict: instant + accurate.
+    entry = _look_up(w, info["reading"])
     lemma = jp.lemma_of(w)
-    conjugated = False
-    if not entry and lemma and lemma != w:
-        entry = dictionary.lookup(lemma)
-        conjugated = entry is not None
     if entry:
-        if conjugated:  # show reading of what they clicked, not the lemma
-            entry = {**entry, "reading": info["reading"]}
+        # show reading of what they clicked, not the lemma
+        reading = info["reading"] if entry["form"] != w else entry["reading"] or info["reading"]
+        language = support_language()
         pos = entry.get("pos") or ""
-        pos_label = ", ".join(_POS_LABELS.get(p, p) for p in pos.split(",") if p)
+        pos_label = ", ".join(languages.pos_label(p, language) for p in pos.split(",") if p)
         notes = pos_label
         if lemma and lemma != w:
-            notes = f"dictionary form: {lemma}" + (f" · {pos_label}" if pos_label else "")
+            notes = languages.dictionary_form(lemma, language) + (f" · {pos_label}" if pos_label else "")
         return {
-            "word": w, "reading": entry["reading"] or info["reading"],
+            "word": w, "reading": reading,
             "romaji": info["romaji"], "meaning": entry["meaning"],
+            "dictionary_form": entry["form"], "dictionary_reading": entry["reading"],
+            "translation": db.get_gloss_translation(entry["form"], entry["meaning"], language),
             "notes": notes, "example": "", "example_en": "",
         }
 
@@ -467,6 +469,62 @@ async def word(req: Request):
         "example": result.get("example", ""),
         "example_en": result.get("example_translation", ""),
     }
+
+
+GLOSS_BATCH = 10  # meanings translated per AI call
+
+
+def _translate_glosses(words: list) -> list:
+    """Add `translation` to dictionary words ({word, meaning}), asking the AI for unknown ones.
+
+    Words that could not be translated are left out; the learner keeps the English.
+    """
+    language = support_language()
+    if language == languages.DEFAULT:  # JMdict is already English
+        return []
+    words = [w for w in words if w.get("word") and w.get("meaning")][:GLOSS_BATCH]
+    known = {(w["word"], w["meaning"]):
+             db.get_gloss_translation(w["word"], w["meaning"], language) for w in words}
+    missing = [key for key, translation in known.items() if not translation]
+    if missing:
+        lines = "\n".join(f"{n}. {word}: {gloss}" for n, (word, gloss) in enumerate(missing, 1))
+        try:
+            reply = llm.chat_json(
+                prompts.GLOSS_PROMPT.format(words=lines, language=languages.prompt_name(language)),
+                llm_config(), num_predict=max(200, len(lines) * 2)).get("translations")
+        except Exception as e:
+            print(f"[dictionary] translation failed: {e}")
+            reply = None
+        for n, (word, gloss) in enumerate(missing, 1):
+            text = reply.get(str(n)) if isinstance(reply, dict) else None
+            if isinstance(text, str) and text.strip():
+                known[word, gloss] = text.strip()
+                db.add_gloss_translation(word, gloss, language, text.strip())
+    return [{**w, "translation": known[w["word"], w["meaning"]]}
+            for w in words if known[w["word"], w["meaning"]]]
+
+
+@app.post("/api/dictionary/translate")
+async def dictionary_translate(req: Request):
+    body = await req.json()
+    return {"words": await asyncio.to_thread(_translate_glosses, body.get("words", []))}
+
+
+def _add_dictionary_meanings(words: list):
+    """Give a report's new words their dictionary meaning, and its translation when there is one."""
+    entries = []
+    for w in words:
+        w.update(jp.word_info(w.get("word", "")))
+        entry = _look_up(w.get("word", ""), w["reading"])
+        if entry:  # prefer real dictionary glosses over LLM guesses
+            w.update(meaning=entry["meaning"], reading=entry["reading"] or w["reading"],
+                     dictionary_form=entry["form"], dictionary_reading=entry["reading"],
+                     translation="")
+            entries.append({"word": entry["form"], "meaning": entry["meaning"]})
+    translated = {(t["word"], t["meaning"]): t["translation"] for t in _translate_glosses(entries)}
+    for w in words:
+        if "dictionary_form" in w:
+            w["translation"] = translated.get((w["dictionary_form"], w["meaning"]), "")
 
 
 @app.post("/api/sessions/{sid}/end")
@@ -497,13 +555,7 @@ def end_session(sid: int):
     summary.setdefault("strengths", [])
     summary.setdefault("areas_to_improve", [])
     summary.setdefault("new_words", [])
-    for w in summary["new_words"]:
-        w.update(jp.word_info(w.get("word", "")))
-        entry = dictionary.lookup(w.get("word", "")) or (
-            dictionary.lookup(jp.lemma_of(w.get("word", "")) or ""))
-        if entry:  # prefer real dictionary glosses over LLM guesses
-            w["meaning"] = entry["meaning"]
-            w["reading"] = entry["reading"] or w.get("reading", "")
+    _add_dictionary_meanings(summary["new_words"])
     user_turns = sum(1 for m in msgs if m["role"] == "user")
     summary["stats"] = {"turns": user_turns, "corrections": len(corrections)}
     db.end_session(sid, summary)
@@ -555,7 +607,11 @@ def reset_all_data():
 
 @app.get("/api/dictionary")
 def dictionary_search(q: str = ""):
-    return {"results": dictionary.search(q)}
+    language = support_language()
+    results = dictionary.search(q)
+    for r in results:
+        r["translation"] = db.get_gloss_translation(r["form"], r["meaning"], language)
+    return {"results": results}
 
 
 # -------------------------------------------------------------- voice (I/O)
@@ -598,6 +654,12 @@ def _root_form(b: dict) -> dict:
     """
     w = (b.get("word") or "").strip()
     b = {**b, "word": w}
+    if b.get("dictionary_form") and b["dictionary_form"] != w:
+        # A look-up already chose the entry the learner saw; choosing again could
+        # pick a homograph (辛かった: からい "spicy" or つらい "painful").
+        reading = b.get("dictionary_reading") or ""
+        return {**b, "word": b["dictionary_form"], "reading": reading,
+                "romaji": jp.romaji(reading)}
     if not w or dictionary.lookup(w):  # already a dictionary form
         return b
     # Conjugated verbs/adjectives want the lemma (食べました → 食べる); anything
@@ -621,8 +683,11 @@ def _root_form(b: dict) -> dict:
 @app.post("/api/vocab")
 async def vocab_add(req: Request):
     b = _root_form(await req.json())
-    row = db.add_vocab(b["word"], b.get("reading", ""), b.get("romaji", ""),
-                       b.get("meaning", ""), b.get("example", ""), b.get("example_en", ""))
+    meaning = b.get("meaning", "")
+    meaning = (db.get_gloss_translation(b["word"], meaning, support_language())
+               or b.get("translation") or meaning)
+    row = db.add_vocab(b["word"], b.get("reading", ""), b.get("romaji", ""), meaning,
+                       b.get("example", ""), b.get("example_en", ""))
     return row
 
 

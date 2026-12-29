@@ -89,7 +89,7 @@ wizard: it checks your hardware, recommends a responsive model, and warms up in
 | 💡 **Hints** | Stuck? Get 3 suggested replies at your level |
 | ふ **Furigana / romaji / translation** | Toggle per conversation, tap any word for its meaning |
 | 🌐 **Support language** | Read translations and explanations in English, 繁體中文, 简体中文 or 한국어 |
-| 📚 **Dictionary** | JMdict (490k+ entries) — tap words in chat, or search Japanese/English in the Dictionary tab. Fully offline |
+| 📚 **Dictionary** | JMdict (490k+ entries) — tap words in chat, or search Japanese/English in the Dictionary tab. Fully offline in English; other support languages are translated by your AI once and remembered |
 | 🃏 **SRS review** | Anki-style spaced repetition — grade buttons show exactly when each word comes back |
 | 📝 **Session reports** | Summary, strengths, focus areas — expandable in Progress, savable as PDF |
 | 📈 **Progress** | Streaks, minutes practiced, mistake patterns |
@@ -118,7 +118,8 @@ Kaiwa works with either:
   sure this kind of use is allowed for your plan.
 
 Speech recognition, speech synthesis, the dictionary, and all your data stay
-local either way.
+local either way. With a support language other than English, the dictionary
+words you look up are also sent to your AI to be translated.
 
 ### Better voices (optional)
 

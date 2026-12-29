@@ -219,6 +219,14 @@ Sentence: {sentence}
 Return ONLY JSON:
 {{"meaning": "concise meaning(s) in {language}, comma-separated", "notes": "ONE short usage note or nuance in {language} (or empty string)", "example": "one NEW simple example sentence in Japanese using the word", "example_translation": "translation of that example in {language}"}}"""
 
+GLOSS_PROMPT = """Translate these dictionary meanings of Japanese words into {language}.
+Each line is: number. Japanese word: English meaning
+
+{words}
+
+Translate the meaning. Keep every sense, and stay as short as the English.
+Return ONLY JSON, with one entry per number: {{"translations": {{"1": "meaning in {language}"}}}}"""
+
 SUMMARY_PROMPT = """You are a Japanese tutor writing an end-of-session report for a student (level {level}).
 
 Conversation transcript:
