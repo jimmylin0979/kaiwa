@@ -155,6 +155,10 @@ Your computer does all the AI work; the phone is just a screen. The free
 Why not plain Wi-Fi? Phone browsers block the microphone on insecure HTTP —
 Tailscale provides the HTTPS link that makes voice work.
 
+**Letting other people use it:** Kaiwa has no login, so set Tailscale access rules
+*before* sharing your machine. [Hosting several instances](deploy/README.md) shows
+how to give each person their own instance and data (Linux).
+
 ## Your data
 
 Everything lives in one file: `data/kaiwa.db`. In **Settings → Your data** you
@@ -180,8 +184,16 @@ LLM: Ollama or Gemini/OpenAI/Anthropic over plain HTTP.
 
 ## Contributing
 
-Issues and PRs welcome — branch off `main`. If Kaiwa helps your Japanese, a ⭐
-helps other learners find it.
+Issues and PRs welcome. Open an issue first, branch off `main`, and link the issue
+from the PR (`Closes #123`). CI runs these checks on every PR:
+
+```bash
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/shellcheck run.sh setup.sh deploy/*.sh
+.venv/bin/python -m pytest
+```
+
+If Kaiwa helps your Japanese, a ⭐ helps other learners find it.
 
 ## Credits & data licenses
 
