@@ -15,6 +15,10 @@
 <link rel="icon" type="image/png" href="/static/icon-192.png">
 </head>
 <body>
+<div id="offline-bar" class="offline-bar hidden" role="alert">
+  <span>Can't reach Kaiwa. Check that the computer is on and Tailscale is connected.</span>
+  <button id="offline-retry" class="btn small">Retry</button>
+</div>
 <div id="app">
   <nav id="sidebar">
     <div class="logo"><svg class="icon logo-icon"><use href="/static/icons.svg#messages-square"/></svg> <span>Kaiwa</span><small>会話</small></div>

@@ -32,7 +32,6 @@ const state = {
   settings: {},
   session: null,      // {session_id, scenario, mode, title}
   busy: false,
-  audio: null,
   catalog: null,
 };
 
@@ -47,7 +46,8 @@ function show(view) {
   if (view === "home") loadHome();
   if (view === "review") loadReview();
   if (view === "vocab") loadVocab();
-  if (view === "dict") $("#dict-search").focus();
+  // not on touch screens: the keyboard would cover the tab bar before anything is typed
+  if (view === "dict" && !matchMedia("(pointer: coarse)").matches) $("#dict-search").focus();
   if (view === "progress") loadProgress();
   if (view === "settings") loadSettings();
   updateResumePill(view);
@@ -104,7 +104,9 @@ $("#switch-report").addEventListener("click", () => {
 
 /* =============================================================== startup */
 async function boot() {
-  state.profile = await api.get("/api/profile");
+  try {
+    state.profile = await api.get("/api/profile");
+  } catch { return showOffline(true); }  // Retry reloads the page
   state.settings = state.profile.settings;
   updateHealth();
   setInterval(updateHealth, 20000);
@@ -113,9 +115,33 @@ async function boot() {
   refreshDueBadge();
 }
 
+/* the computer can go to sleep, or the phone can leave the tailnet, at any time */
+const showOffline = on => $("#offline-bar").classList.toggle("hidden", !on);
+$("#offline-retry").addEventListener("click", async () => {
+  if (!state.profile) return location.reload();
+  const btn = $("#offline-retry");
+  btn.disabled = true;
+  await updateHealth();
+  btn.disabled = false;
+});
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && state.profile) updateHealth();
+});
+
+async function fetchHealth() {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), 10000);  // a sleeping computer never answers
+  try {
+    return await fetch("/api/health", { signal: abort.signal }).then(r => r.json());
+  } finally { clearTimeout(timer); }
+}
+
 async function updateHealth() {
   try {
-    const h = await api.get("/api/health");
+    // one retry: a phone that just woke up needs a moment to reconnect
+    const h = await fetchHealth().catch(() =>
+      new Promise(r => setTimeout(r, 1500)).then(fetchHealth));
+    showOffline(false);
     const dot = ok => `<span class="${ok ? "ok" : "bad"}">●</span>`;
     const llmLabel = h.provider === "ollama"
       ? (h.model ? h.model.split(":")[0] : "—")
@@ -124,7 +150,10 @@ async function updateHealth() {
       `${dot(h.llm_ready)} LLM ${llmLabel}<br>` +
       `${dot(h.whisper)} whisper (voice in)<br>` +
       `${dot(h.voicevox || h.aivis)} ${[h.aivis && "Aivis", h.voicevox && "VOICEVOX"].filter(Boolean).join(" + ") || "macOS voice"} (voice out)`;
-  } catch { $("#health").innerHTML = `<span class="bad">●</span> server offline`; }
+  } catch {
+    $("#health").innerHTML = `<span class="bad">●</span> server offline`;
+    showOffline(true);
+  }
 }
 
 async function refreshDueBadge() {
@@ -517,12 +546,22 @@ async function translateMsg(mid, aiDiv) {
   scrollDown();
 }
 
+/* iOS only plays audio started by a tap, but an element that has played once may
+   play again at any time. So the tutor's voice reuses one element, unlocked by the
+   first tap; replies arrive long after the tap that asked for them. */
+const tutorVoice = new Audio();
+let voiceUnlocked = false;
+document.addEventListener("click", () => {
+  if (voiceUnlocked || !tutorVoice.paused) return;
+  tutorVoice.src = SILENT_WAV;
+  tutorVoice.play().then(() => { voiceUnlocked = true; }).catch(() => {});
+}, true);
+
 function playTTS(text, speed) {
-  if (state.audio) { state.audio.pause(); state.audio = null; }
   const s = (state.settings.speed || 1.0) * speed;
   const v = encodeURIComponent(state.settings.voice || "");
-  state.audio = new Audio(`/api/tts?text=${encodeURIComponent(text)}&speed=${s}&voice=${v}`);
-  state.audio.play().catch(() => {});
+  tutorVoice.src = `/api/tts?text=${encodeURIComponent(text)}&speed=${s}&voice=${v}`;
+  tutorVoice.play().then(() => { voiceUnlocked = true; }).catch(() => {});
 }
 
 /* corrections (async, after user message) */
@@ -1610,5 +1649,30 @@ $("#dict-results").addEventListener("click", async e => {
   btn.disabled = true;
   btn.innerHTML = icon("check");
 });
+
+/* ==================================================== on-screen keyboard */
+/* Phone keyboards cover the page instead of resizing it, which hides the composer.
+   While one is open, the app is fitted to the part of the screen still visible. */
+const vv = window.visualViewport;
+function fitToKeyboard() {
+  const field = document.activeElement?.matches("input, textarea") ? document.activeElement : null;
+  const hidden = document.documentElement.clientHeight - vv.height * vv.scale;  // scale: ignore pinch zoom
+  const open = !!field && hidden > 120;
+  const opened = open && !document.body.classList.contains("keyboard-open");
+  document.body.classList.toggle("keyboard-open", open);
+  if (!open) return;
+  document.documentElement.style.setProperty("--visible-top", `${vv.offsetTop}px`);
+  document.documentElement.style.setProperty("--visible-height", `${vv.height}px`);
+  if (opened) {
+    if (field.id === "chat-input") scrollDown();
+    else field.scrollIntoView({ block: "nearest" });
+  }
+}
+if (vv) {
+  vv.addEventListener("resize", fitToKeyboard);
+  vv.addEventListener("scroll", fitToKeyboard);
+}
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 
 boot();
