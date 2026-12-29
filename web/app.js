@@ -581,7 +581,7 @@ async function showSessionSummary() {
     ${s.areas_to_improve?.length ? `<h3 class="sect">${icon("target")} Work on next</h3><ul class="sum-list">${s.areas_to_improve.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
     ${s.new_words?.length ? `<h3 class="sect">${icon("sparkles")} Words worth saving</h3>` + s.new_words.map((w, i) =>
       `<div class="new-word-row"><span class="w">${esc(w.word || "")}</span>
-       <span class="r">${esc(w.reading || "")}</span><span class="m">${esc(w.meaning || "")}</span>
+       <span class="r">${esc(w.reading || "")}</span><span class="m">${meaningHTML(w)}</span>
        <button data-i="${i}">${icon("plus")} Save</button></div>`).join("") : ""}
     <div class="modal-btns"><button class="btn primary" id="sum-close">Done ✓</button></div>`;
   $$(".new-word-row button", inner).forEach(btn => btn.addEventListener("click", async () => {
@@ -787,32 +787,65 @@ function wireQuizAnswer(page) {
   inp.focus();
 }
 
+/* ==================================================== dictionary meanings */
+const usesEnglish = () => (state.settings.support_language || "en") === "en";
+
+/* a dictionary meaning: the translation, with JMdict's English kept underneath */
+const meaningHTML = m => m.translation
+  ? `${esc(m.translation)}<span class="gloss-en" lang="en">${esc(m.meaning)}</span>`
+  : esc(m.meaning || "");
+
+/* Translate [{word, meaning}], calling done(item, translation) for each success.
+   Failures are silent: the learner keeps the English. */
+async function translateMeanings(items, done) {
+  const words = items.map(({ word, meaning }) => ({ word, meaning }));
+  const r = await api.post("/api/dictionary/translate", { words }).catch(() => ({}));
+  for (const w of r.words || []) {
+    const item = items.find(x => x.word === w.word && x.meaning === w.meaning);
+    if (item) done(item, w.translation);
+  }
+}
+
 /* ============================================================ word popup */
+let popupLookup = 0;
 async function wordPopup(e, word, sentence) {
   const pop = $("#word-pop"), inner = $("#word-pop-inner");
   pop.classList.remove("hidden");
   const x = Math.min(e.clientX, window.innerWidth - 310);
   const y = Math.min(e.clientY + 12, window.innerHeight - 260);
   inner.style.left = x + "px"; inner.style.top = y + "px";
+  const lookup = ++popupLookup;  // the popup is reused: ignore answers for an earlier word
   inner.innerHTML = `<span class="w">${esc(word)}</span><div class="loading">looking up…</div>`;
   const info = await api.post("/api/word", { word, sentence });
+  if (lookup !== popupLookup) return;
   inner.innerHTML = `
     <span class="w">${esc(word)}</span><span class="r">${esc(info.reading || "")}</span>
     <div class="rom">${esc(info.romaji || "")}</div>
-    <div class="m">${esc(info.meaning || "")}</div>
+    <div class="m">${meaningHTML(info)}</div>
     ${info.notes ? `<div class="note">${icon("info")} ${esc(info.notes)}</div>` : ""}
     ${info.example ? `<div class="ex">${esc(info.example)}<br><i>${esc(info.example_en || "")}</i></div>` : ""}
     <div class="pop-btns">
       <button class="btn small" id="pop-play">${icon("volume-2")}</button>
       <button class="btn small primary" id="pop-save">${icon("bookmark-plus")} Save word</button>
     </div>`;
+  let saved = false;
   $("#pop-play").addEventListener("click", ev => { ev.stopPropagation(); playTTS(word, 1.0); });
   $("#pop-save").addEventListener("click", async ev => {
     ev.stopPropagation();
+    const btn = ev.currentTarget;
+    btn.disabled = true;
+    saved = true;
     await api.post("/api/vocab", info);
-    $("#pop-save").textContent = "✓ Saved"; $("#pop-save").disabled = true;
+    btn.textContent = "✓ Saved";
     refreshDueBadge();
   });
+  if (info.dictionary_form && !info.translation && !usesEnglish()) {
+    translateMeanings([{ word: info.dictionary_form, meaning: info.meaning }], (_, translation) => {
+      info.translation = translation;
+      if (saved) api.post("/api/vocab", info);  // saved before the translation arrived
+      if (lookup === popupLookup) $(".m", inner).innerHTML = meaningHTML(info);
+    });
+  }
 }
 $("#word-pop").addEventListener("click", e => {
   if (e.target.id === "word-pop") $("#word-pop").classList.add("hidden");
@@ -1298,7 +1331,7 @@ function sessionDetailHTML(s) {
   if (sum.strengths?.length) h += `<h4>Strengths</h4><ul>${sum.strengths.map(x => `<li>${esc(x)}</li>`).join("")}</ul>`;
   if (sum.areas_to_improve?.length) h += `<h4>To improve</h4><ul>${sum.areas_to_improve.map(x => `<li>${esc(x)}</li>`).join("")}</ul>`;
   if (sum.new_words?.length) h += `<h4>New words</h4><ul>${sum.new_words.map(w =>
-    `<li><b>${esc(w.word || "")}</b>${w.reading && w.reading !== w.word ? `（${esc(w.reading)}）` : ""} — ${esc(w.meaning || "")}</li>`).join("")}</ul>`;
+    `<li><b>${esc(w.word || "")}</b>${w.reading && w.reading !== w.word ? `（${esc(w.reading)}）` : ""} — ${esc(w.translation || w.meaning || "")}</li>`).join("")}</ul>`;
   return h || `<p class="sub">No detailed report was saved for this session.</p>`;
 }
 
@@ -1499,35 +1532,69 @@ $("#dict-search").addEventListener("input", () => {
   clearTimeout(dictTimer);
   dictTimer = setTimeout(dictSearch, 250);
 });
+let dictTransTimer = null, dictResults = [];
+const DICT_BATCH = 10;  // meanings the server translates per request
 async function dictSearch() {
   const q = $("#dict-search").value.trim();
   const box = $("#dict-results");
+  clearTimeout(dictTransTimer);
   if (!q) { box.innerHTML = ""; return; }
   const d = await api.get(`/api/dictionary?q=${encodeURIComponent(q)}`);
   if (q !== $("#dict-search").value.trim()) return; // stale response
+  dictResults = d.results;
   if (!d.results.length) {
     box.innerHTML = `<p class="sub">No matches for “${esc(q)}”.</p>`;
     return;
   }
-  box.innerHTML = d.results.map(r => `
+  box.innerHTML = d.results.map((r, i) => `
     <div class="dict-entry">
       <div class="dict-jp">
         <span class="dict-form">${esc(r.form)}</span>
         ${r.reading && r.reading !== r.form ? `<span class="dict-reading">${esc(r.reading)}</span>` : ""}
       </div>
-      <div class="dict-def">${esc(r.meaning)}${r.common ? ' <span class="dict-common">common</span>' : ""}</div>
-      <button class="icon-btn dict-save" data-word="${esc(r.form)}" data-reading="${esc(r.reading || "")}"
-        data-meaning="${esc(r.meaning)}" title="Save to My Words">${icon("bookmark-plus")}</button>
-    </div>`).join("");
+      <div class="dict-def"><span class="dict-meaning">${meaningHTML(r)}</span>${r.common ? ' <span class="dict-common">common</span>' : ""}</div>
+      <button class="icon-btn dict-save" data-i="${i}" title="Save to My Words">${icon("bookmark-plus")}</button>
+    </div>`).join("") +
+    `<button class="btn small show-more hidden" id="dict-translate-more">Translate more</button>`;
+  $("#dict-translate-more").addEventListener("click", () => translateDictResults());
+  // wait until the learner has stopped typing for a second: each batch is an AI call
+  if (!usesEnglish()) dictTransTimer = setTimeout(translateDictResults, 750, true);
 }
+
+/* Translate the next batch of results. The first batch covers the top results only. */
+async function translateDictResults(first = false) {
+  const results = dictResults;
+  const more = $("#dict-translate-more");
+  const batch = (first ? results.slice(0, DICT_BATCH) : results)
+    .filter(r => !r.translation && !r.asked).slice(0, DICT_BATCH);
+  batch.forEach(r => { r.asked = true; });
+  more.disabled = true;
+  if (batch.length) {
+    more.textContent = "Translating…";
+    more.classList.remove("hidden");
+    await translateMeanings(batch.map(r => ({ word: r.form, meaning: r.meaning, result: r })), ({ result }, translation) => {
+      result.translation = translation;
+      if (result.saved) saveDictResult(result);
+      if (results === dictResults) $$(".dict-meaning")[results.indexOf(result)].innerHTML = meaningHTML(result);
+    });
+  }
+  if (results !== dictResults) return; // a newer search replaced these
+  more.disabled = false;
+  more.textContent = "Translate more";
+  more.classList.toggle("hidden", !results.some(r => !r.translation && !r.asked));
+}
+
+const saveDictResult = r => api.post("/api/vocab", {
+  word: r.form, reading: r.reading, meaning: r.meaning, translation: r.translation,
+});
 $("#dict-results").addEventListener("click", async e => {
   const btn = e.target.closest(".dict-save");
   if (!btn || btn.disabled) return;
-  await api.post("/api/vocab", {
-    word: btn.dataset.word, reading: btn.dataset.reading, meaning: btn.dataset.meaning,
-  });
-  btn.innerHTML = icon("check");
+  const r = dictResults[+btn.dataset.i];
   btn.disabled = true;
+  r.saved = true;
+  await saveDictResult(r);
+  btn.innerHTML = icon("check");
 });
 
 boot();

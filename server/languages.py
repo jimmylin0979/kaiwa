@@ -17,6 +17,36 @@ LANGUAGES = {
            "session_done": "연습 완료! 오늘도 연습하러 온 것만으로 훌륭해요!"},
 }
 
+# JMdict word types, in the order of LANGUAGES.
+_POS = {
+    "n": ("noun", "名詞", "名词", "명사"),
+    "v1": ("ichidan verb", "一段動詞", "一段动词", "1단 동사"),
+    "v5": ("godan verb", "五段動詞", "五段动词", "5단 동사"),
+    "adj-i": ("い-adjective", "い形容詞", "い形容词", "い형용사"),
+    "adj-na": ("な-adjective", "な形容詞", "な形容词", "な형용사"),
+    "adv": ("adverb", "副詞", "副词", "부사"),
+    "exp": ("expression", "慣用表現", "惯用表达", "관용 표현"),
+    "prt": ("particle", "助詞", "助词", "조사"),
+    "int": ("interjection", "感嘆詞", "感叹词", "감탄사"),
+    "ctr": ("counter", "量詞", "量词", "조수사"),
+    "aux-v": ("auxiliary verb", "助動詞", "助动词", "조동사"),
+    "pn": ("pronoun", "代名詞", "代词", "대명사"),
+}
+_DICTIONARY_FORM = ("dictionary form: ", "辭書形：", "辞书形：", "사전형: ")
+
+
+def _column(language: str) -> int:
+    return list(LANGUAGES).index(language)
+
+
+def pos_label(pos: str, language: str) -> str:
+    """A JMdict word type for display; codes without a label are shown as they are."""
+    return _POS[pos][_column(language)] if pos in _POS else pos
+
+
+def dictionary_form(word: str, language: str) -> str:
+    return _DICTIONARY_FORM[_column(language)] + word
+
 
 def resolve(value) -> str:
     """A valid language id: the given one, or English for anything unknown."""

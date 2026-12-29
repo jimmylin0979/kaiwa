@@ -62,6 +62,13 @@ CREATE TABLE IF NOT EXISTS mistakes (
     category TEXT,
     ts REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS gloss_translations (  -- JMdict meanings in a support language
+    word TEXT NOT NULL,        -- dictionary form
+    gloss TEXT NOT NULL,       -- JMdict's English meaning
+    language TEXT NOT NULL,
+    translation TEXT NOT NULL,
+    PRIMARY KEY (word, gloss, language)
+);
 """
 
 
@@ -248,6 +255,22 @@ def recent_vocab(limit=10) -> list:
             "SELECT word, meaning FROM vocab ORDER BY added_at DESC LIMIT ?", (limit,)
         ).fetchall()
         return [dict(r) for r in rows]
+
+
+# ------------------------------------------------------- dictionary meanings
+
+def get_gloss_translation(word: str, gloss: str, language: str) -> str:
+    """The stored translation of a dictionary meaning, or "" if there is none."""
+    with _conn() as c:
+        r = c.execute("SELECT translation FROM gloss_translations "
+                      "WHERE word=? AND gloss=? AND language=?", (word, gloss, language)).fetchone()
+        return r["translation"] if r else ""
+
+
+def add_gloss_translation(word: str, gloss: str, language: str, translation: str):
+    with _conn() as c:
+        c.execute("INSERT OR REPLACE INTO gloss_translations VALUES (?,?,?,?)",
+                  (word, gloss, language, translation))
 
 
 # ---------------------------------------------------------------------- SRS
