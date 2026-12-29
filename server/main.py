@@ -18,7 +18,8 @@ import requests
 
 from starlette.background import BackgroundTask
 
-from . import backup, config, db, dictionary, jp, llm, prompts, scenarios, setup, stt, tts
+from . import (backup, config, db, dictionary, jp, languages, llm, prompts, scenarios, setup,
+               stt, tts)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB = os.path.join(ROOT, "web")
@@ -36,6 +37,15 @@ backup.start_scheduler()
 
 def setting(key, default=None):
     return db.get_setting(key, default)
+
+
+def support_language() -> str:
+    return languages.resolve(setting("support_language"))
+
+
+def support_language_name() -> str:
+    """The support language as prompts name it."""
+    return languages.prompt_name(support_language())
 
 
 def current_model() -> str | None:
@@ -196,6 +206,7 @@ def get_profile():
     s.setdefault("furigana", True)
     s.setdefault("romaji", False)
     s.setdefault("auto_translate", False)
+    s["support_language"] = support_language()
     s.setdefault("model", current_model())
     return p
 
@@ -211,6 +222,11 @@ async def put_profile(req: Request):
 async def post_settings(req: Request):
     db.set_settings(await req.json())
     return _safe_profile()["settings"]
+
+
+@app.get("/api/support-languages")
+def support_languages():
+    return {"languages": languages.catalog()}
 
 
 @app.get("/api/voices")
@@ -292,7 +308,7 @@ async def chat(req: Request):
     profile = db.get_profile()
     system = prompts.tutor_system_prompt(
         profile, session["mode"], session["scenario"],
-        db.recent_mistakes(), db.recent_vocab(),
+        db.recent_mistakes(), db.recent_vocab(), support_language(),
     )
 
     user_msg_id = None
@@ -348,7 +364,8 @@ async def correct(req: Request):
         return JSONResponse({"error": "no such message"}, status_code=404)
     level = db.get_profile()["jlpt_level"]
     result = await asyncio.to_thread(llm.chat_json,
-        prompts.CORRECTION_PROMPT.format(level=level, text=msg["text"]),
+        prompts.CORRECTION_PROMPT.format(level=level, text=msg["text"],
+                                         language=support_language_name()),
         llm_config(),
     )
     result.setdefault("has_errors", False)
@@ -363,19 +380,22 @@ async def correct(req: Request):
 @app.post("/api/translate")
 async def translate(req: Request):
     body = await req.json()
+    language = support_language()
     if body.get("message_id"):
         msg = db.get_message(body["message_id"])
-        if msg and msg.get("translation"):
-            return {"translation": msg["translation"]}
+        if msg and msg.get("translation") and msg["translation_lang"] == language:
+            return {"translation": msg["translation"], "language": language}
         text = msg["text"] if msg else ""
     else:
         text = body.get("text", "")
-    result = await asyncio.to_thread(llm.chat_json, prompts.TRANSLATE_PROMPT.format(text=text),
-                                     llm_config(), num_predict=200)
+    result = await asyncio.to_thread(
+        llm.chat_json,
+        prompts.TRANSLATE_PROMPT.format(text=text, language=languages.prompt_name(language)),
+        llm_config(), num_predict=max(200, len(text) * 2))  # a whole story needs more room
     translation = result.get("translation", "")
     if body.get("message_id") and translation:
-        db.set_message_translation(body["message_id"], translation)
-    return {"translation": translation}
+        db.set_message_translation(body["message_id"], translation, language)
+    return {"translation": translation, "language": language}
 
 
 @app.post("/api/hint")
@@ -387,7 +407,8 @@ async def hint(req: Request):
     result = await asyncio.to_thread(llm.chat_json,
         prompts.HINT_PROMPT.format(level=level,
                                    level_guide=prompts.LEVEL_GUIDE.get(level, ""),
-                                   history=history),
+                                   history=history,
+                                   language=support_language_name()),
         llm_config(), num_predict=400,
     )
     suggestions = result.get("suggestions", [])[:3]
@@ -433,7 +454,9 @@ async def word(req: Request):
 
     # 2) LLM fallback for names/slang/phrases JMdict doesn't know.
     result = await asyncio.to_thread(llm.chat_json,
-                                     prompts.WORD_PROMPT.format(word=w, sentence=sentence),
+                                     prompts.WORD_PROMPT.format(
+                                         word=w, sentence=sentence,
+                                         language=support_language_name()),
                                      llm_config(), num_predict=250)
     return {
         "word": w,
@@ -442,7 +465,7 @@ async def word(req: Request):
         "meaning": result.get("meaning", ""),
         "notes": result.get("notes", ""),
         "example": result.get("example", ""),
-        "example_en": result.get("example_en", ""),
+        "example_en": result.get("example_translation", ""),
     }
 
 
@@ -461,14 +484,16 @@ def end_session(sid: int):
         if m.get("correction") and m["correction"].get("has_errors"):
             for e in m["correction"]["errors"]:
                 corrections.append(f"{e.get('wrong')} → {e.get('right')} ({e.get('explanation')})")
+    language = support_language()
     summary = {}
     if any(m["role"] == "user" for m in msgs):
         summary = llm.chat_json(
             prompts.SUMMARY_PROMPT.format(level=level, transcript=transcript[-4000:],
-                                          corrections="\n".join(corrections) or "none"),
+                                          corrections="\n".join(corrections) or "none",
+                                          language=languages.prompt_name(language)),
             llm_config(), num_predict=500,
         )
-    summary.setdefault("summary", "Session complete — nice work showing up to practice!")
+    summary.setdefault("summary", languages.session_done(language))
     summary.setdefault("strengths", [])
     summary.setdefault("areas_to_improve", [])
     summary.setdefault("new_words", [])

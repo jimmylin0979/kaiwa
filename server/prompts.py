@@ -2,6 +2,8 @@
 
 from datetime import datetime
 
+from . import languages
+
 LEVEL_GUIDE = {
     "N5": (
         "Absolute beginner (JLPT N5). Use ONLY very simple, short sentences (5-10 words). "
@@ -53,11 +55,14 @@ def _time_of_day() -> str:
 
 
 def tutor_system_prompt(profile: dict, mode: str, scenario: dict | None,
-                        recent_mistakes: list, recent_vocab: list) -> str:
+                        recent_mistakes: list, recent_vocab: list, support_language: str) -> str:
     level = profile.get("jlpt_level", "N5")
     name = profile.get("name") or "the student"
     interests = profile.get("interests") or ""
     goals = profile.get("goals") or ""
+    fallback = "English"
+    if support_language != languages.DEFAULT:
+        fallback += f" or {languages.prompt_name(support_language)}"
 
     parts = [
         "You are Kaiwa (カイワ), a warm, patient, encouraging Japanese conversation tutor inside a language-learning app.",
@@ -72,7 +77,7 @@ def tutor_system_prompt(profile: dict, mode: str, scenario: dict | None,
         "- Reply in Japanese. Keep replies SHORT: 1-3 sentences maximum, then usually ask a simple follow-up question to keep the conversation going.",
         "- Match the student's level strictly. Never write long paragraphs.",
         "- If the student makes a mistake, do NOT lecture. Naturally model the correct phrase in your reply (recasting), then continue the conversation.",
-        "- If the student writes in English, gently encourage Japanese: give them a simple Japanese phrase they could use, then continue.",
+        f"- If the student writes in {fallback}, gently encourage Japanese: give them a simple Japanese phrase they could use, then continue.",
         "- If the student seems stuck or confused, offer an easier question or a choice between two answers.",
         "- Be genuinely curious about the student and respond to the CONTENT of what they say.",
         "- Reactions (すごい, いいですね, へえ, そうなんだ…): use AT MOST ONE short reaction per reply, and only when genuinely warranted. Never stack reactions, never use the same one twice in a row. Most replies need no reaction at all — overusing them sounds fake.",
@@ -174,9 +179,9 @@ Return ONLY JSON with this exact shape:
   "has_errors": true/false,
   "corrected": "the fully corrected natural version of their message (or the original if perfect)",
   "errors": [
-    {{"wrong": "the incorrect fragment", "right": "the corrected fragment", "explanation": "ONE short English sentence explaining why", "category": "particle|verb form|word choice|word order|politeness|spelling|other"}}
+    {{"wrong": "the incorrect fragment", "right": "the corrected fragment", "explanation": "ONE short sentence in {language} explaining why", "category": "particle|verb form|word choice|word order|politeness|spelling|other"}}
   ],
-  "praise": "ONE short encouraging English sentence about what they did well. If they correctly used a kanji or word above their level ({level}), name it and celebrate that specifically"
+  "praise": "ONE short encouraging sentence in {language} about what they did well. If they correctly used a kanji or word above their level ({level}), name it and celebrate that specifically"
 }}
 
 Rules:
@@ -185,14 +190,14 @@ Rules:
   write a correctly-used kanji in hiragana. If they correctly use a kanji or word that is
   above their level, celebrate that in "praise" instead. Only flag kanji when it is the
   wrong character for the intended word (category "spelling" or "word choice").
-- If the message is in English or not Japanese, set has_errors=false, errors=[], and praise to a gentle nudge to try Japanese.
+- If the message is not in Japanese, set has_errors=false, errors=[], and praise to a gentle nudge to try Japanese.
 - Maximum 3 errors (most important first).
-IMPORTANT: "explanation" and "praise" MUST be written in ENGLISH — the student is an
-English speaker learning Japanese and cannot read explanations written in Japanese.
-Japanese fragments may be quoted inside them, but the sentence itself must be English.
+IMPORTANT: "explanation" and "praise" MUST be written in {language} — the student
+reads {language} and cannot read explanations written in Japanese.
+Japanese fragments may be quoted inside them, but the sentence itself must be in {language}.
 """
 
-TRANSLATE_PROMPT = """Translate this Japanese text to natural English. Return ONLY JSON: {{"translation": "..."}}
+TRANSLATE_PROMPT = """Translate this Japanese text to natural {language}. Return ONLY JSON: {{"translation": "..."}}
 
 Japanese: {text}"""
 
@@ -203,15 +208,16 @@ Here are the last few messages (the learner speaks next):
 
 Suggest 3 different natural replies the learner could say next, at their level ({level_guide}).
 Vary them: one simple/safe, one that asks a question back, one slightly more expressive.
+"translation" is the meaning of the reply in {language}.
 Return ONLY JSON:
-{{"suggestions": [{{"japanese": "...", "english": "..."}}, {{"japanese": "...", "english": "..."}}, {{"japanese": "...", "english": "..."}}]}}"""
+{{"suggestions": [{{"japanese": "...", "translation": "..."}}, {{"japanese": "...", "translation": "..."}}, {{"japanese": "...", "translation": "..."}}]}}"""
 
-WORD_PROMPT = """You are a Japanese-English dictionary. Explain this word as used in the sentence.
+WORD_PROMPT = """You are a dictionary for people learning Japanese. Explain this word in {language}, as used in the sentence.
 Word: {word}
 Sentence: {sentence}
 
 Return ONLY JSON:
-{{"meaning": "concise English meaning(s), comma-separated", "notes": "ONE short usage note or nuance in English (or empty string)", "example": "one NEW simple example sentence in Japanese using the word", "example_en": "English translation of that example"}}"""
+{{"meaning": "concise meaning(s) in {language}, comma-separated", "notes": "ONE short usage note or nuance in {language} (or empty string)", "example": "one NEW simple example sentence in Japanese using the word", "example_translation": "translation of that example in {language}"}}"""
 
 SUMMARY_PROMPT = """You are a Japanese tutor writing an end-of-session report for a student (level {level}).
 
@@ -226,9 +232,9 @@ Return ONLY JSON:
   "summary": "2-3 encouraging sentences about how the session went",
   "strengths": ["short bullet", "short bullet"],
   "areas_to_improve": ["short actionable bullet", "short bullet"],
-  "new_words": [{{"word": "word in Japanese that appeared and is useful for this student to learn", "meaning": "English meaning"}}]
+  "new_words": [{{"word": "word in Japanese that appeared and is useful for this student to learn", "meaning": "meaning in {language}"}}]
 }}
-IMPORTANT: "summary", "strengths" and "areas_to_improve" MUST be written in ENGLISH
+IMPORTANT: "summary", "strengths" and "areas_to_improve" MUST be written in {language}
 (Japanese words may be quoted inside them). Only "word" values are Japanese.
 Maximum 4 new_words, chosen for usefulness at level {level}."""
 

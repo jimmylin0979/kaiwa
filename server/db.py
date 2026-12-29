@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS messages (
     role TEXT NOT NULL,
     text TEXT NOT NULL,
     translation TEXT,
+    translation_lang TEXT NOT NULL DEFAULT 'en',  -- support language of `translation`
     correction TEXT,           -- JSON correction result (user messages)
     ts REAL NOT NULL
 );
@@ -72,8 +73,13 @@ def _conn():
 
 
 def init():
+    """Create the database, or upgrade one written by an older version."""
     with _conn() as c:
         c.executescript(SCHEMA)
+        # Databases from before support languages: every translation was English.
+        columns = {r["name"] for r in c.execute("PRAGMA table_info(messages)")}
+        if "translation_lang" not in columns:
+            c.execute("ALTER TABLE messages ADD COLUMN translation_lang TEXT NOT NULL DEFAULT 'en'")
         c.execute("INSERT OR IGNORE INTO profile (id) VALUES (1)")
 
 
@@ -169,9 +175,10 @@ def get_message(mid: int) -> dict | None:
         return dict(r) if r else None
 
 
-def set_message_translation(mid: int, translation: str):
+def set_message_translation(mid: int, translation: str, language: str):
     with _conn() as c:
-        c.execute("UPDATE messages SET translation=? WHERE id=?", (translation, mid))
+        c.execute("UPDATE messages SET translation=?, translation_lang=? WHERE id=?",
+                  (translation, language, mid))
 
 
 def set_message_correction(mid: int, correction: dict):

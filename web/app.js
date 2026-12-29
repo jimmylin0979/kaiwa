@@ -489,10 +489,15 @@ async function translateMsg(mid, aiDiv) {
   const line = $(".trans-line", aiDiv);
   if (!line.classList.contains("hidden")) { line.classList.add("hidden"); return; }
   line.classList.remove("hidden");
-  if (!line.textContent) {
+  // reopening after the support language changed (or a failure) fetches a new translation
+  const lang = state.settings.support_language || "en";
+  if (line.dataset.lang !== lang) {
+    line.dataset.lang = lang;  // set now, so reopening while this loads doesn't ask twice
     line.textContent = "…";
-    const r = await api.post("/api/translate", { message_id: mid });
+    const r = await api.post("/api/translate", { message_id: mid }).catch(() => ({}));
     line.textContent = r.translation || "(translation failed)";
+    line.dataset.lang = r.translation ? r.language : "";
+    if (r.translation) line.lang = r.language;
   }
   scrollDown();
 }
@@ -537,7 +542,7 @@ $("#hint-btn").addEventListener("click", async () => {
   const r = await api.post("/api/hint", { session_id: state.session.session_id });
   h.innerHTML = ((r.suggestions || []).map(s =>
     `<div class="hint-card" data-t="${esc(s.japanese)}">${esc(s.japanese)}` +
-    `<span class="en">${esc(s.romaji || "")} — ${esc(s.english || "")}</span></div>`).join("")
+    `<span class="en">${esc(s.romaji || "")} — ${esc(s.translation || "")}</span></div>`).join("")
     || `<div class="hint-card">Couldn't think of hints, sorry!</div>`) +
     `<button class="hint-close" title="Close hints">${icon("x")}</button>`;
   $(".hint-close", h).addEventListener("click", () => h.classList.add("hidden"));
@@ -1333,6 +1338,10 @@ async function loadSettings() {
   $("#set-goals").value = p.goals || "";
   $$("#set-level button").forEach(b => b.classList.toggle("active", b.dataset.l === p.jlpt_level));
 
+  const { languages } = await api.get("/api/support-languages");
+  $("#set-support-language").innerHTML = languages.map(x =>
+    `<option value="${x.id}" lang="${x.id}" ${x.id === p.settings.support_language ? "selected" : ""}>${x.label}</option>`).join("");
+
   providerCatalog = await api.get("/api/providers");
   $("#set-provider").innerHTML = providerCatalog.providers.map(x =>
     `<option value="${x.id}" ${x.id === providerCatalog.active ? "selected" : ""}>${x.label}</option>`).join("");
@@ -1467,6 +1476,7 @@ $("#save-settings").addEventListener("click", async () => {
     intonation: parseFloat($("#set-intonation").value),
     auto_play: $("#set-autoplay").checked,
     auto_translate: $("#set-autotranslate").checked,
+    support_language: $("#set-support-language").value,
     furigana: $("#tgl-furigana").checked,
     romaji: $("#tgl-romaji").checked,
   };
