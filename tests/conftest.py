@@ -81,11 +81,13 @@ def ai():
 @pytest.fixture
 def jmdict(tmp_path):
     """Give an instance a small JMdict; the real one is a download CI doesn't have."""
-    def word(kanji, kana, gloss, pos):
+    def word(kanji, kana, gloss, *pos):
         return {"kanji": [{"text": kanji, "common": True}], "kana": [{"text": kana, "common": True}],
-                "sense": [{"gloss": [{"text": gloss}], "partOfSpeech": [pos]}]}
+                "sense": [{"gloss": [{"text": gloss}], "partOfSpeech": pos}]}
 
-    words = [word("寿司", "すし", "sushi", "n"), word("食べる", "たべる", "to eat", "v1")]
+    words = [word("寿司", "すし", "sushi", "n"), word("食べる", "たべる", "to eat", "v1"),
+             word("辛い", "からい", "spicy", "adj-i"), word("辛い", "つらい", "painful", "adj-i"),
+             word("飲む", "のむ", "to drink", "v5m", "vt")]
     words += [word(f"魚{n}", f"さかな{n}", f"fish number {n}", "n") for n in range(12)]
 
     def install():

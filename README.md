@@ -118,7 +118,8 @@ Kaiwa works with either:
   sure this kind of use is allowed for your plan.
 
 Speech recognition, speech synthesis, the dictionary, and all your data stay
-local either way.
+local either way. With a support language other than English, the dictionary
+words you look up are also sent to your AI to be translated.
 
 ### Better voices (optional)
 

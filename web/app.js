@@ -833,10 +833,9 @@ async function wordPopup(e, word, sentence) {
   $("#pop-save").addEventListener("click", async ev => {
     ev.stopPropagation();
     const btn = ev.currentTarget;
-    btn.disabled = true;
-    saved = true;
+    saved = true;  // before the request: a translation may arrive while it runs
     await api.post("/api/vocab", info);
-    btn.textContent = "✓ Saved";
+    btn.textContent = "✓ Saved"; btn.disabled = true;
     refreshDueBadge();
   });
   if (info.dictionary_form && !info.translation && !usesEnglish()) {
@@ -1530,15 +1529,15 @@ $("#save-settings").addEventListener("click", async () => {
 let dictTimer = null;
 $("#dict-search").addEventListener("input", () => {
   clearTimeout(dictTimer);
+  clearTimeout(dictTransTimer);
   dictTimer = setTimeout(dictSearch, 250);
 });
 let dictTransTimer = null, dictResults = [];
-const DICT_BATCH = 10;  // meanings the server translates per request
+const DICT_BATCH = 10;  // the server ignores anything past its own GLOSS_BATCH
 async function dictSearch() {
   const q = $("#dict-search").value.trim();
   const box = $("#dict-results");
-  clearTimeout(dictTransTimer);
-  if (!q) { box.innerHTML = ""; return; }
+  if (!q) { dictResults = []; box.innerHTML = ""; return; }
   const d = await api.get(`/api/dictionary?q=${encodeURIComponent(q)}`);
   if (q !== $("#dict-search").value.trim()) return; // stale response
   dictResults = d.results;
@@ -1558,14 +1557,14 @@ async function dictSearch() {
     `<button class="btn small show-more hidden" id="dict-translate-more">Translate more</button>`;
   $("#dict-translate-more").addEventListener("click", () => translateDictResults());
   // wait until the learner has stopped typing for a second: each batch is an AI call
-  if (!usesEnglish()) dictTransTimer = setTimeout(translateDictResults, 750, true);
+  if (!usesEnglish()) dictTransTimer = setTimeout(() => translateDictResults({ topOnly: true }), 750);
 }
 
-/* Translate the next batch of results. The first batch covers the top results only. */
-async function translateDictResults(first = false) {
+/* Translate the next batch of results, or only what is missing from the top ones. */
+async function translateDictResults({ topOnly = false } = {}) {
   const results = dictResults;
   const more = $("#dict-translate-more");
-  const batch = (first ? results.slice(0, DICT_BATCH) : results)
+  const batch = (topOnly ? results.slice(0, DICT_BATCH) : results)
     .filter(r => !r.translation && !r.asked).slice(0, DICT_BATCH);
   batch.forEach(r => { r.asked = true; });
   more.disabled = true;
@@ -1591,9 +1590,9 @@ $("#dict-results").addEventListener("click", async e => {
   const btn = e.target.closest(".dict-save");
   if (!btn || btn.disabled) return;
   const r = dictResults[+btn.dataset.i];
-  btn.disabled = true;
-  r.saved = true;
+  r.saved = true;  // before the request: a translation may arrive while it runs
   await saveDictResult(r);
+  btn.disabled = true;
   btn.innerHTML = icon("check");
 });
 

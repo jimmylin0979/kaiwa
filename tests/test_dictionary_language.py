@@ -163,9 +163,26 @@ def test_new_words_in_a_report_are_translated(learner, ai):
     assert finish_session(learner, ai, translations("초밥")) == ("sushi", "초밥")
 
 
-def test_a_report_survives_a_failed_word_translation(learner, ai):
-    # the tutor's own meaning is already in the support language
-    assert finish_session(learner, ai, "not json") == ("sushi", "스시")
+def test_a_report_keeps_the_english_when_word_translation_fails(learner, ai):
+    assert finish_session(learner, ai, "not json") == ("sushi", "")
+
+
+@pytest.mark.parametrize("language", ["en", "ko"])
+def test_the_saved_word_is_the_one_the_popup_showed(learner, ai, language):
+    # 辛い is both からい "spicy" and つらい "painful"
+    learner.post("/api/settings", json={"support_language": language})
+    popup = look_up(learner, "辛かった")
+    ai.reply = translations("맵다")
+    translate(learner, {"word": "辛い", "meaning": popup["meaning"]})
+    saved = learner.post("/api/vocab", json=popup).json()
+    shown = {"からい": "spicy", "つらい": "painful"}[saved["reading"]]
+    assert popup["meaning"] == shown
+    assert saved["word"] == "辛い"
+    assert saved["meaning"] == (shown if language == "en" else "맵다")
+
+
+def test_detailed_word_types_are_named_too(learner):
+    assert look_up(learner, "飲む")["notes"] == "5단 동사, 타동사"
 
 
 def test_word_types_are_in_the_support_language(learner):
@@ -175,3 +192,11 @@ def test_word_types_are_in_the_support_language(learner):
     assert look_up(learner, "食べました")["notes"] == "辭書形：食べる · 一段動詞"
     learner.post("/api/settings", json={"support_language": "en"})
     assert look_up(learner, "食べました")["notes"] == "dictionary form: 食べる · ichidan verb"
+
+
+def test_a_report_survives_a_new_word_without_a_word(learner, ai):
+    ai.reply = "はい。"
+    sid = learner.post("/api/sessions", json={"mode": "free_chat"}).json()["session_id"]
+    learner.post("/api/chat", json={"session_id": sid, "text": "寿司"})
+    ai.reply = {"summary": "좋아요", "new_words": [{"meaning": "스시"}]}
+    assert learner.post(f"/api/sessions/{sid}/end").json()["summary"] == "좋아요"
