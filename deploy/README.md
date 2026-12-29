@@ -20,8 +20,8 @@ the backup folder.
 `claude_cli` runs on the owner's own Claude login. Allow it only on instances the
 owner uses personally; give other people `ollama` or their own API key.
 
-Don't use `run.sh` on this machine: it points tailnet port 443 at Kaiwa and
-listens on every network interface.
+Use these services instead of `run.sh` on this machine. `run.sh` listens on every
+network interface, so it refuses to start while instances are active.
 
 ## Access rules
 
