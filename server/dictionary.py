@@ -27,6 +27,7 @@ def build_if_needed():
     print(f"[dictionary] building {DB} from {os.path.basename(src)} …")
     with open(src, encoding="utf-8") as f:
         data = json.load(f)
+    os.makedirs(os.path.dirname(DB), exist_ok=True)  # absent when KAIWA_DATA_DIR is elsewhere
     con = sqlite3.connect(DB)
     con.execute("""CREATE TABLE entries (
         id INTEGER PRIMARY KEY AUTOINCREMENT,

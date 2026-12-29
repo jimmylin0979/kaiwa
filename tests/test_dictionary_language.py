@@ -200,3 +200,9 @@ def test_a_report_survives_a_new_word_without_a_word(learner, ai):
     learner.post("/api/chat", json={"session_id": sid, "text": "寿司"})
     ai.reply = {"summary": "좋아요", "new_words": [{"meaning": "스시"}]}
     assert learner.post(f"/api/sessions/{sid}/end").json()["summary"] == "좋아요"
+
+
+def test_the_dictionary_works_in_a_checkout_without_a_data_folder(learner, tmp_path):
+    assert not (tmp_path / "data").exists()  # learner data lives in KAIWA_DATA_DIR instead
+    found = learner.get("/api/dictionary", params={"q": "寿司"}).json()["results"]
+    assert [r["meaning"] for r in found] == ["sushi"]
