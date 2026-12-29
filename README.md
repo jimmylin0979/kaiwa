@@ -85,9 +85,10 @@ wizard: it checks your hardware, recommends a responsive model, and warms up in
 | 🎬 **36 roleplay scenarios** | Ramen shop, job interview, izakaya, kōban, ryokan… |
 | 🎭 **Custom roleplay** | Define any scene, any roles |
 | 📖 **10 guided lessons** | Structured mini-lessons (greetings → keigo) |
-| ✏️ **Live corrections** | Every message checked; mistakes explained in English & remembered — and correctly-used advanced kanji gets praised, not "corrected" |
+| ✏️ **Live corrections** | Every message checked; mistakes explained in your language & remembered — and correctly-used advanced kanji gets praised, not "corrected" |
 | 💡 **Hints** | Stuck? Get 3 suggested replies at your level |
 | ふ **Furigana / romaji / translation** | Toggle per conversation, tap any word for its meaning |
+| 🌐 **Support language** | Read translations and explanations in English, 繁體中文, 简体中文 or 한국어 |
 | 📚 **Dictionary** | JMdict (490k+ entries) — tap words in chat, or search Japanese/English in the Dictionary tab. Fully offline |
 | 🃏 **SRS review** | Anki-style spaced repetition — grade buttons show exactly when each word comes back |
 | 📝 **Session reports** | Summary, strengths, focus areas — expandable in Progress, savable as PDF |

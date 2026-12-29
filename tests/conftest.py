@@ -1,5 +1,8 @@
 import importlib
+import json
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
@@ -23,3 +26,53 @@ def start_instance(tmp_path, monkeypatch):
             monkeypatch.delitem(sys.modules, mod)
         return TestClient(importlib.import_module("server.main").app)
     return start
+
+
+class FakeOllama:
+    """Stands in for a learner's AI: records what Kaiwa asks and replies with `reply`."""
+
+    def __init__(self):
+        self.reply = {}      # a dict is sent as JSON; anything else as plain text
+        self.requests = []
+        fake = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def _send(self, body):
+                data = json.dumps(body).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self):
+                self._send({"models": [{"name": "fake"}]})
+
+            def do_POST(self):
+                request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                fake.requests.append(request)
+                reply = fake.reply(request) if callable(fake.reply) else fake.reply
+                if isinstance(reply, dict):
+                    reply = json.dumps(reply)
+                self._send({"message": {"content": reply}, "done": True})
+
+            def log_message(self, *args):
+                pass
+
+        self._server = HTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self._server.server_port}"
+        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+
+    @property
+    def last_prompt(self):
+        return "\n".join(m["content"] for m in self.requests[-1]["messages"])
+
+    def close(self):
+        self._server.shutdown()
+        self._server.server_close()
+
+
+@pytest.fixture
+def ai():
+    fake = FakeOllama()
+    yield fake
+    fake.close()

@@ -19,3 +19,7 @@ _Avoid_: Admin
 **Guest instance**:
 An instance opened from a login other than the owner's main one, with server management turned off.
 _Avoid_: Shared instance
+
+**Support language**:
+The language a learner reads translations and explanations in, as opposed to the Japanese they are learning.
+_Avoid_: Translation language, native language, UI language
