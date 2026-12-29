@@ -195,6 +195,8 @@ from the PR (`Closes #123`). CI runs these checks on every PR:
 .venv/bin/python -m pytest
 ```
 
+The page tests need Google Chrome and are skipped without it.
+
 If Kaiwa helps your Japanese, a ⭐ helps other learners find it.
 
 ## Credits & data licenses
