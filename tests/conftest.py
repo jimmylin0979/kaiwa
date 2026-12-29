@@ -92,7 +92,6 @@ def jmdict(tmp_path):
 
     def install():
         (tmp_path / "models").mkdir(exist_ok=True)
-        (tmp_path / "data").mkdir(exist_ok=True)
         (tmp_path / "models" / "jmdict-eng-test.json").write_text(json.dumps({"words": words}))
         dictionary = sys.modules["server.dictionary"]
         dictionary.ROOT = str(tmp_path)
