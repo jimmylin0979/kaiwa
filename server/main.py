@@ -73,12 +73,30 @@ def llm_config(provider: str | None = None) -> dict:
 
 # ------------------------------------------------------------------- static
 
+# Browsers must ask whether a file changed before reusing it. Otherwise they guess,
+# and a Home Screen app has no reload button to get past an outdated copy.
+REVALIDATE = {"Cache-Control": "no-cache"}
+
+
 @app.get("/")
 def index():
-    return FileResponse(os.path.join(WEB, "index.html"))
+    return FileResponse(os.path.join(WEB, "index.html"), headers=REVALIDATE)
 
 
-app.mount("/static", StaticFiles(directory=WEB), name="static")
+@app.get("/sw.js")
+def service_worker():
+    """Served from the root because a service worker only controls pages below its own path."""
+    return FileResponse(os.path.join(WEB, "sw.js"), headers=REVALIDATE)
+
+
+class WebFiles(StaticFiles):
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers.update(REVALIDATE)
+        return response
+
+
+app.mount("/static", WebFiles(directory=WEB), name="static")
 
 
 @app.get("/source")
