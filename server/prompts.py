@@ -61,7 +61,7 @@ def tutor_system_prompt(profile: dict, mode: str, scenario: dict | None,
     interests = profile.get("interests") or ""
     goals = profile.get("goals") or ""
     fallback = "English"
-    if support_language != "en":
+    if support_language != languages.DEFAULT:
         fallback += f" or {languages.prompt_name(support_language)}"
 
     parts = [

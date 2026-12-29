@@ -43,6 +43,11 @@ def support_language() -> str:
     return languages.resolve(setting("support_language"))
 
 
+def support_language_name() -> str:
+    """The support language as prompts name it."""
+    return languages.prompt_name(support_language())
+
+
 def current_model() -> str | None:
     return llm.resolve_model(setting("model"))
 
@@ -360,7 +365,7 @@ async def correct(req: Request):
     level = db.get_profile()["jlpt_level"]
     result = await asyncio.to_thread(llm.chat_json,
         prompts.CORRECTION_PROMPT.format(level=level, text=msg["text"],
-                                         language=languages.prompt_name(support_language())),
+                                         language=support_language_name()),
         llm_config(),
     )
     result.setdefault("has_errors", False)
@@ -403,7 +408,7 @@ async def hint(req: Request):
         prompts.HINT_PROMPT.format(level=level,
                                    level_guide=prompts.LEVEL_GUIDE.get(level, ""),
                                    history=history,
-                                   language=languages.prompt_name(support_language())),
+                                   language=support_language_name()),
         llm_config(), num_predict=400,
     )
     suggestions = result.get("suggestions", [])[:3]
@@ -451,7 +456,7 @@ async def word(req: Request):
     result = await asyncio.to_thread(llm.chat_json,
                                      prompts.WORD_PROMPT.format(
                                          word=w, sentence=sentence,
-                                         language=languages.prompt_name(support_language())),
+                                         language=support_language_name()),
                                      llm_config(), num_predict=250)
     return {
         "word": w,

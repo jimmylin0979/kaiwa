@@ -490,7 +490,9 @@ async function translateMsg(mid, aiDiv) {
   if (!line.classList.contains("hidden")) { line.classList.add("hidden"); return; }
   line.classList.remove("hidden");
   // reopening after the support language changed (or a failure) fetches a new translation
-  if (line.dataset.lang !== (state.settings.support_language || "en")) {
+  const lang = state.settings.support_language || "en";
+  if (line.dataset.lang !== lang) {
+    line.dataset.lang = lang;  // set now, so reopening while this loads doesn't ask twice
     line.textContent = "…";
     const r = await api.post("/api/translate", { message_id: mid }).catch(() => ({}));
     line.textContent = r.translation || "(translation failed)";
