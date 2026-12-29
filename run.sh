@@ -13,7 +13,7 @@ PORT="${KAIWA_PORT:-8130}"
 if ! curl -s --max-time 2 http://localhost:11434/api/version >/dev/null; then
   echo "▶ starting ollama…"
   (ollama serve >/tmp/ollama.log 2>&1 &)
-  for i in $(seq 1 20); do
+  for _ in $(seq 1 20); do
     curl -s --max-time 1 http://localhost:11434/api/version >/dev/null && break
     sleep 1
   done
