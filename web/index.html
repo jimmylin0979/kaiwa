@@ -156,6 +156,7 @@
           <label>Name <input id="set-name" type="text" placeholder="Your name"></label>
           <label>Level
             <div class="level-row" id="set-level">
+              <button data-l="starter" class="wide">Starting out<br><small>I can't read Japanese yet</small></button>
               <button data-l="N5">N5<br><small>Beginner</small></button>
               <button data-l="N4">N4</button>
               <button data-l="N3">N3</button>
@@ -185,6 +186,7 @@
             and keep it running — Kaiwa detects it automatically and lists its voices above.</p>
           <label class="row"><input type="checkbox" id="set-autoplay"> Auto-play tutor voice</label>
           <label class="row"><input type="checkbox" id="set-autotranslate"> Auto-translate tutor messages</label>
+          <label class="row"><input type="checkbox" id="set-romaji"> Show romaji under tutor messages</label>
           <button id="save-settings" class="btn primary">Save</button>
           <p id="settings-saved" class="saved hidden">Saved ✓</p>
         </div>
@@ -363,6 +365,7 @@
       <label>What should Kaiwa call you? <input id="ob-name" placeholder="Your name"></label>
       <label>Your Japanese level
         <div class="level-row" id="ob-level">
+          <button data-l="starter" class="wide">Starting out<br><small>I can't read Japanese yet</small></button>
           <button data-l="N5" class="active">N5<br><small>Beginner</small></button>
           <button data-l="N4">N4</button>
           <button data-l="N3">N3</button>

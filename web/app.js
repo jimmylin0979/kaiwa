@@ -324,6 +324,7 @@ $("#ob-start").addEventListener("click", async () => {
   const level = $("#ob-level .active")?.dataset.l || "N5";
   const interests = $("#ob-interests").value.trim();
   state.profile = await api.put("/api/profile", { name, jlpt_level: level, interests });
+  if (level === "starter") state.settings = await api.post("/api/settings", { auto_translate: true, romaji: true });
   $("#onboard-modal").classList.add("hidden");
   loadHome();
 });
@@ -409,17 +410,55 @@ async function startSession(mode, opts) {
   $("#chat-title").textContent = scen ? `${scen.title}` : "Free Chat 💬";
   $("#chat-sub").textContent = scen ? (scen.setting || scen.description || "") : "Talk about anything!";
   $("#messages").innerHTML = "";
+  $("#view-chat").classList.remove("warming");
   resetHint();
   $("#tgl-furigana").checked = state.settings.furigana !== false;
   $("#tgl-romaji").checked = !!state.settings.romaji;
   applyReadingToggles();
   show("chat");
-  sendChat("");   // AI opens the conversation
+  if (state.profile.jlpt_level === "starter") warmUp(state.session);
+  else sendChat("");   // AI opens the conversation
+}
+
+/* starting-out learners practise a few phrases first, so they have something to say */
+async function warmUp(session) {
+  const chat = $("#view-chat"), box = document.createElement("div");
+  box.className = "warmup";
+  box.innerHTML = `<p class="sub">${icon("loader", "spin")} Finding a few phrases for this conversation…</p>
+    <div class="warmup-foot"><button class="btn small">Skip</button></div>`;
+  $("#messages").appendChild(box);
+  chat.classList.add("warming");
+  let started = false;
+  const start = () => {
+    if (started || state.session !== session) return;
+    started = true;
+    chat.classList.remove("warming");
+    sendChat("");
+  };
+  $("button", box).addEventListener("click", () => { box.remove(); start(); });
+
+  const { phrases = [] } = await api.post(`/api/sessions/${session.session_id}/warmup`).catch(() => ({}));
+  if (started) return;
+  if (!phrases.length) { box.remove(); return start(); }
+  box.innerHTML = `<h3>Before you start</h3><p class="sub">Listen and say each one out loud. You can use them in this conversation.</p>` +
+    phrases.map((p, i) => `<div class="warmup-phrase"><div>${phraseHTML(p, p.meaning)}</div>
+      <button class="icon-btn" data-i="${i}" title="Play">${icon("volume-2")}</button></div>`).join("") +
+    `<div class="warmup-foot"><button class="btn small primary" id="warmup-start">Start talking</button></div>`;
+  $$("[data-i]", box).forEach(b => b.addEventListener("click", () => playTTS(phrases[+b.dataset.i].japanese, 0.7)));
+  $("#warmup-start").addEventListener("click", e => { e.target.parentElement.remove(); start(); });
 }
 
 $("#chat-back").addEventListener("click", () => show("home"));
-$("#tgl-furigana").addEventListener("change", applyReadingToggles);
-$("#tgl-romaji").addEventListener("change", applyReadingToggles);
+/* remembered for the next conversation */
+async function saveReadingAid(name, on) {
+  state.settings[name] = on;
+  await api.post("/api/settings", { [name]: on }).catch(() => {});
+}
+["tgl", "rd"].forEach(where => ["furigana", "romaji"].forEach(name =>
+  $(`#${where}-${name}`).addEventListener("change", e => {
+    (where === "tgl" ? applyReadingToggles : applyReaderToggles)();
+    saveReadingAid(name, e.target.checked);
+  })));
 function applyReadingToggles() {
   $("#messages").classList.toggle("no-furigana", !$("#tgl-furigana").checked);
   $("#messages").classList.toggle("show-romaji", $("#tgl-romaji").checked);
@@ -804,8 +843,6 @@ $("#reader-back").addEventListener("click", () => show("home"));
 $("#reader-end").addEventListener("click", showSessionSummary);
 $("#rd-prev").addEventListener("click", () => readerGo(reader.cur - 1));
 $("#rd-next").addEventListener("click", () => readerGo(reader.cur + 1));
-$("#rd-furigana").addEventListener("change", applyReaderToggles);
-$("#rd-romaji").addEventListener("change", applyReaderToggles);
 function applyReaderToggles() {
   $("#reader-pages").classList.toggle("no-furigana", !$("#rd-furigana").checked);
   $("#reader-pages").classList.toggle("show-romaji", $("#rd-romaji").checked);
@@ -1560,6 +1597,7 @@ async function loadSettings() {
   $("#intonation-val").textContent = `${$("#set-intonation").value}×`;
   $("#set-autoplay").checked = p.settings.auto_play !== false;
   $("#set-autotranslate").checked = !!p.settings.auto_translate;
+  $("#set-romaji").checked = !!p.settings.romaji;
 
   renderPhoneSetup(); // async, fills its own card
   renderBackupStatus();
@@ -1661,6 +1699,7 @@ $("#set-level").addEventListener("click", e => {
   const btn = e.target.closest("button"); if (!btn) return;
   $$("#set-level button").forEach(b => b.classList.remove("active"));
   btn.classList.add("active");
+  if (btn.dataset.l === "starter") $("#set-autotranslate").checked = $("#set-romaji").checked = true;
 });
 $("#save-settings").addEventListener("click", async () => {
   await api.put("/api/profile", {
@@ -1678,14 +1717,16 @@ $("#save-settings").addEventListener("click", async () => {
     auto_play: $("#set-autoplay").checked,
     auto_translate: $("#set-autotranslate").checked,
     support_language: $("#set-support-language").value,
-    furigana: $("#tgl-furigana").checked,
-    romaji: $("#tgl-romaji").checked,
+    romaji: $("#set-romaji").checked,
   };
   patch.backup_freq = $("#set-backup-freq").value;
   patch[prov === "ollama" ? "model" : `model_${prov}`] = $("#set-model").value;
   const keyVal = $("#set-apikey").value.trim();
   if (keyVal) patch[`api_key_${prov}`] = keyVal;  // only send a key when the user typed one
   state.settings = await api.post("/api/settings", patch);
+  $("#tgl-romaji").checked = $("#rd-romaji").checked = patch.romaji;  // a conversation may be open
+  applyReadingToggles();
+  applyReaderToggles();
   state.profile = await api.get("/api/profile");
   providerCatalog = await api.get("/api/providers");  // refresh has_key state
   renderProviderUI();
