@@ -10,6 +10,7 @@ const api = {
   del: (u) => fetch(u, { method: "DELETE" }).then(r => r.json()),
 };
 
+const touchScreen = () => matchMedia("(pointer: coarse)").matches;
 const icon = (n, cls = "") => `<svg class="icon ${cls}"><use href="/static/icons.svg#${n}"/></svg>`;
 /* scenario/lesson id → Lucide icon */
 const ICON_MAP = {
@@ -47,7 +48,7 @@ function show(view) {
   if (view === "review") loadReview();
   if (view === "vocab") loadVocab();
   // not on touch screens: the keyboard would cover the tab bar before anything is typed
-  if (view === "dict" && !matchMedia("(pointer: coarse)").matches) $("#dict-search").focus();
+  if (view === "dict" && !touchScreen()) $("#dict-search").focus();
   if (view === "progress") loadProgress();
   if (view === "settings") loadSettings();
   updateResumePill(view);
@@ -408,7 +409,7 @@ async function startSession(mode, opts) {
   $("#chat-title").textContent = scen ? `${scen.title}` : "Free Chat 💬";
   $("#chat-sub").textContent = scen ? (scen.setting || scen.description || "") : "Talk about anything!";
   $("#messages").innerHTML = "";
-  $("#hints").classList.add("hidden");
+  resetHint();
   $("#tgl-furigana").checked = state.settings.furigana !== false;
   $("#tgl-romaji").checked = !!state.settings.romaji;
   applyReadingToggles();
@@ -474,7 +475,7 @@ async function streamChat(text, h) {
 async function sendChat(text) {
   if (state.busy || !state.session) return;
   state.busy = true;
-  $("#hints").classList.add("hidden");
+  resetHint();
 
   let userDiv = null;
   if (text) {
@@ -527,6 +528,7 @@ function finishAiMessage(aiDiv, ev, raw) {
 
   if (state.settings.auto_play !== false) playTTS(raw, 1.0);
   if (state.settings.auto_translate) translateMsg(ev.message_id, aiDiv);
+  startNudge();
 }
 
 async function translateMsg(mid, aiDiv) {
@@ -586,28 +588,141 @@ async function queueCorrection(mid, userDiv) {
   } catch { /* silent */ }
 }
 
-/* hints */
-$("#hint-btn").addEventListener("click", async () => {
-  if (!state.session) return;
-  const h = $("#hints");
-  if (!h.classList.contains("hidden")) { h.classList.add("hidden"); return; }  // toggle off
-  h.classList.remove("hidden");
-  h.innerHTML = `<div class="hint-card">${icon("lightbulb")} thinking…</div>`;
-  const r = await api.post("/api/hint", { session_id: state.session.session_id });
-  h.innerHTML = ((r.suggestions || []).map(s =>
-    `<div class="hint-card" data-t="${esc(s.japanese)}">${esc(s.japanese)}` +
-    `<span class="en">${esc(s.romaji || "")} — ${esc(s.translation || "")}</span></div>`).join("")
-    || `<div class="hint-card">Couldn't think of hints, sorry!</div>`) +
-    `<button class="hint-close" title="Close hints">${icon("x")}</button>`;
-  $(".hint-close", h).addEventListener("click", () => h.classList.add("hidden"));
-  $$(".hint-card", h).forEach(c => c.addEventListener("click", () => {
-    if (c.dataset.t) { $("#chat-input").value = c.dataset.t; h.classList.add("hidden"); $("#chat-input").focus(); }
-  }));
+/* hints: teach a reply when the learner doesn't know what to say. One hint is kept
+   until the conversation moves on, so reopening it doesn't ask the AI again. */
+const NUDGE_MS = 20000;
+let hint = null;        // {data, seen: replies already taught, say: the learner's own words}
+let hintRequest = 0;    // answers to an older request are ignored
+let nudgeTimer = null;
+
+function resetHint() {
+  hint = null;
+  hintRequest++;
+  toggleHints(false);
+  stopNudge();
+}
+function toggleHints(open) {
+  $("#hints").classList.toggle("hidden", !open);
+  $("#hint-btn").setAttribute("aria-expanded", open);
+}
+function stopNudge() {
+  clearTimeout(nudgeTimer);
+  $("#hint-btn").classList.remove("nudge");
+}
+/* thinking is practice too, so the button only lights up; it never opens by itself */
+function startNudge() {
+  stopNudge();
+  nudgeTimer = setTimeout(() => $("#hint-btn").classList.add("nudge"), NUDGE_MS);
+}
+
+$("#hint-btn").addEventListener("click", () => {
+  if (!state.session || state.busy) return;
+  stopNudge();
+  const open = $("#hints").classList.contains("hidden");
+  toggleHints(open);
+  if (open && !hint) loadHint();
+});
+
+async function loadHint(say = "") {
+  const request = ++hintRequest;
+  const seen = hint ? hint.seen : [];
+  hint = { ...hint, seen, say };
+  $("#hints").innerHTML = `<p class="hint-status">${icon("loader", "spin")} Thinking…</p>`;
+  const body = { session_id: state.session.session_id };
+  if (say) body.say = say; else if (seen.length) body.avoid = seen;
+  const data = await api.post("/api/hint", body).catch(() => ({}));
+  if (request !== hintRequest) return;
+  if (data.reply) {
+    // the learner's own sentence replaces the reply, not the explanation above it
+    hint.data = say && hint.data ? { ...hint.data, reply: data.reply, pattern: data.pattern } : data;
+    if (!say) seen.push(data.reply.japanese);
+  }
+  renderHint(!data.reply);
+}
+
+/* Japanese with its reading, romaji and meaning */
+const phraseHTML = (p, meaning) =>
+  `<span class="ph-jp" lang="ja">${renderTokens(p.tokens)}</span>` +
+  `<span class="ph-romaji">${esc(p.romaji)}</span><span class="ph-mean">${esc(meaning)}</span>`;
+
+function renderHint(failed) {
+  const h = $("#hints"), d = hint.data;
+  h.innerHTML =
+    (failed ? `<p class="hint-status" role="alert">Couldn't make a hint. <button class="btn small" data-act="retry">Try again</button></p>` : "") +
+    (d ? hintHTML(d) : "") + `
+    <form class="hint-say">
+      <label for="hint-say">Want to say something else? Write it in your own language.</label>
+      <div><input id="hint-say" type="text" maxlength="300" autocomplete="off"><button class="btn small">Teach me</button></div>
+    </form>
+    <div class="hint-foot">
+      ${d ? `<button class="btn small" data-act="another">Try another</button>` : ""}
+      <button class="btn small" data-act="close">Close</button>
+    </div>`;
+  $("#hint-say").value = hint.say;
+  h.scrollTop = 0;
+}
+
+function hintHTML(d) {
+  const r = d.reply;
+  return (d.meaning ? `
+    <section><h4>Kaiwa said</h4>
+      <p class="hint-meaning">${esc(d.meaning)}</p>
+      <div class="hint-row">${d.words.map((w, i) => `<div class="hint-piece">${phraseHTML(w, w.meaning)}
+        <button class="icon-btn" data-act="save" data-i="${i}" title="Save to My Words">${icon("bookmark-plus")}</button></div>`).join("")}</div>
+    </section>` : "") + `
+    <section class="hint-reply"><h4>You can say</h4>
+      <div class="hint-main">${phraseHTML(r, r.translation)}</div>
+      <div class="hint-row">${r.parts.map(p => `<div class="hint-piece">${phraseHTML(p, p.meaning)}</div>`).join("")}</div>
+      <div class="hint-row">
+        <button class="btn small" data-act="play">${icon("volume-2")} Play</button>
+        <button class="btn small" data-act="slow">${icon("turtle")} Slow</button>
+        <button class="btn small primary" data-act="use" data-t="${esc(r.japanese)}">Use this</button>
+      </div>
+    </section>` +
+    (d.pattern ? `
+    <details><summary>Make it your own</summary>
+      <div class="hint-main">${phraseHTML(d.pattern, d.pattern.meaning)}</div>
+      <div class="hint-row">${d.pattern.swaps.map(p => `<div class="hint-piece">${phraseHTML(p, p.meaning)}</div>`).join("")}</div>
+    </details>` : "") +
+    (d.others.length ? `
+    <details><summary>Other ways to answer</summary>
+      ${d.others.map(o => `<button class="hint-other" data-act="use" data-t="${esc(o.japanese)}">${phraseHTML(o, o.translation)}</button>`).join("")}
+    </details>` : "");
+}
+
+$("#hints").addEventListener("submit", e => {
+  e.preventDefault();
+  const say = $("#hint-say").value.trim();
+  if (say) loadHint(say);
+});
+$("#hints").addEventListener("click", async e => {
+  const btn = e.target.closest("[data-act]");
+  if (!btn) return;
+  const act = btn.dataset.act;
+  if (act === "close") toggleHints(false);
+  if (act === "retry") loadHint(hint.say);
+  if (act === "another") loadHint();
+  if (act === "play") playTTS(hint.data.reply.japanese, 1.0);
+  if (act === "slow") playTTS(hint.data.reply.japanese, 0.7);
+  if (act === "use") {
+    $("#chat-input").value = btn.dataset.t;
+    toggleHints(false);
+    if (!touchScreen()) $("#chat-input").focus();  // the keyboard would cover the conversation
+  }
+  if (act === "save") {
+    btn.disabled = true;
+    const w = hint.data.words[+btn.dataset.i];
+    await api.post("/api/vocab", { word: w.japanese, reading: w.tokens.map(t => t.reading || t.surface).join(""),
+                                   romaji: w.romaji, meaning: w.meaning, translation: w.meaning });
+    btn.innerHTML = icon("check");
+    refreshDueBadge();
+  }
 });
 
 /* composer */
 $("#send-btn").addEventListener("click", submitInput);
 $("#chat-input").addEventListener("keydown", e => { if (e.key === "Enter") submitInput(); });
+$("#chat-input").addEventListener("input", stopNudge);
 function submitInput() {
   const inp = $("#chat-input");
   const t = inp.value.trim();

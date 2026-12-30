@@ -23,3 +23,7 @@ _Avoid_: Shared instance
 **Support language**:
 The language a learner reads translations and explanations in, as opposed to the Japanese they are learning.
 _Avoid_: Translation language, native language, UI language
+
+**Hint**:
+Teaching a learner asks for when they don't know how to reply to the tutor.
+_Avoid_: Suggestion, help

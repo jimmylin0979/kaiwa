@@ -18,7 +18,7 @@ import requests
 
 from starlette.background import BackgroundTask
 
-from . import (backup, config, db, dictionary, jp, languages, llm, prompts, scenarios, setup,
+from . import (backup, config, db, dictionary, hints, jp, languages, llm, prompts, scenarios, setup,
                stt, tts)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -418,21 +418,22 @@ async def translate(req: Request):
 
 @app.post("/api/hint")
 async def hint(req: Request):
+    """Teach the learner a reply: one of ours, or what they `say` they want to say."""
     body = await req.json()
-    sid = body["session_id"]
+    say = str(body.get("say") or "").strip()[:hints.MAX_SAY]
+    seen = [r for r in body.get("avoid") or [] if isinstance(r, str)][-5:]
     level = db.get_profile()["jlpt_level"]
-    history = prompts.build_hint_history(db.get_messages(sid))
-    result = await asyncio.to_thread(llm.chat_json,
-        prompts.HINT_PROMPT.format(level=level,
-                                   level_guide=prompts.LEVEL_GUIDE.get(level, ""),
-                                   history=history,
-                                   language=support_language_name()),
-        llm_config(), num_predict=400,
-    )
-    suggestions = result.get("suggestions", [])[:3]
-    for s in suggestions:
-        s["romaji"] = jp.romaji(s.get("japanese", ""))
-    return {"suggestions": suggestions}
+    prompt = (prompts.SAY_PROMPT if say else prompts.HINT_PROMPT).format(
+        level=level, level_guide=prompts.LEVEL_GUIDE.get(level, ""), say=say,
+        avoid=prompts.HINT_AVOID.format(replies=" / ".join(seen)) if seen else "",
+        history=prompts.build_hint_history(db.get_messages(body["session_id"])),
+        language=support_language_name())
+    try:
+        raw = await asyncio.to_thread(llm.chat_json, prompt, llm_config(), num_predict=800)
+    except Exception:
+        raw = {}  # the page offers to try again
+    built = hints.build(raw)
+    return {**hints.build({}), "reply": built["reply"], "pattern": built["pattern"]} if say else built
 
 
 def _look_up(word: str, reading: str) -> dict | None:

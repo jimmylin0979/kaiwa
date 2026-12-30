@@ -205,3 +205,134 @@ def test_reading_in_english_never_asks_the_ai(learner, ai, open_page):
     search(page, "寿司", found="寿司")
     page.clock.run_for(5000)
     assert translated == [] and ai.requests == []
+
+
+HINT = {
+    "meaning": "좋아하는 음식이 뭐예요?", "words": [{"word": "食べ物", "meaning": "음식"}],
+    "reply": {"japanese": "寿司が好きです。", "translation": "초밥을 좋아해요.",
+              "parts": [{"japanese": "寿司", "meaning": "초밥"}, {"japanese": "が", "meaning": "을"},
+                        {"japanese": "好きです", "meaning": "좋아해요"}]},
+    "pattern": {"japanese": "〜が好きです", "meaning": "〜을 좋아해요", "swaps": [{"japanese": "ラーメン", "meaning": "라면"}]},
+    "others": [{"japanese": "何でも好きです。", "translation": "뭐든지 좋아해요."}],
+}
+
+
+@pytest.fixture
+def chat(learner, ai, open_page):
+    """Open a chat in which the tutor has asked something."""
+    def open_(**context_options):
+        page = open_page(**context_options)
+        ai.reply = lambda request: HINT if request.get("format") == "json" else "好きな食べ物は何ですか。"
+        page.locator("#card-free").click()
+        expect(page.locator(".act-trans")).to_have_count(1)
+        return page
+    return open_
+
+
+def ask_for_hint(page):
+    page.get_by_role("button", name="Not sure what to say?").click()
+
+
+def test_a_hint_explains_the_question_and_teaches_a_reply(learner, ai, chat):
+    page = chat()
+    ask_for_hint(page)
+    hints = page.locator("#hints")
+    expect(hints).to_contain_text("좋아하는 음식이 뭐예요?")
+    expect(hints.locator(".hint-main").first).to_contain_text("sushi ga suki desu.")
+    expect(hints.locator(".hint-reply .hint-piece")).to_have_count(3)
+    expect(hints.get_by_text("뭐든지 좋아해요.")).to_be_hidden()  # folded until asked for
+    hints.get_by_text("Other ways to answer").click()
+    expect(hints.get_by_text("뭐든지 좋아해요.")).to_be_visible()
+
+    hints.get_by_role("button", name="Use this").click()
+    expect(page.locator("#chat-input")).to_have_value("寿司が好きです。")
+    expect(hints).to_be_hidden()
+    expect(page.locator(".msg.user")).to_have_count(0)  # the learner decides when to send
+
+
+def test_a_hint_is_kept_until_the_conversation_moves_on(learner, ai, chat):
+    page = chat()
+    ask_for_hint(page)
+    expect(page.locator(".hint-reply")).to_be_visible()
+    asked = len(ai.requests)
+    page.get_by_role("button", name="Close", exact=True).click()
+    ask_for_hint(page)
+    expect(page.locator(".hint-reply")).to_be_visible()
+    assert len(ai.requests) == asked
+
+    ai.reply = lambda request: ({**HINT, "meaning": "언제 먹어요?"} if request.get("format") == "json" else "いつ食べますか。")
+    page.locator("#chat-input").fill("寿司です")
+    page.locator("#send-btn").click()
+    expect(page.locator("#hints")).to_be_hidden()
+    expect(page.locator(".act-trans")).to_have_count(2)
+    ask_for_hint(page)
+    expect(page.locator("#hints")).to_contain_text("언제 먹어요?")
+
+
+def test_a_learner_is_taught_what_they_want_to_say(learner, ai, chat):
+    page = chat()
+    ask_for_hint(page)
+    expect(page.locator(".hint-reply")).to_be_visible()
+    ai.reply = {"reply": {"japanese": "昨日ラーメンを食べました。", "translation": "어제 라면을 먹었어요."}}
+    page.get_by_label("Want to say something else?").fill("어제 라면을 먹었어요")
+    page.get_by_role("button", name="Teach me").click()
+    expect(page.locator(".hint-reply")).to_contain_text("어제 라면을 먹었어요.")
+    expect(page.locator("#hints")).to_contain_text("좋아하는 음식이 뭐예요?")  # what the tutor said stays
+    assert "어제 라면을 먹었어요" in ai.last_prompt
+
+
+def test_another_hint_teaches_a_different_reply(learner, ai, chat):
+    page = chat()
+    ask_for_hint(page)
+    expect(page.locator(".hint-reply")).to_contain_text("초밥을 좋아해요.")
+    ai.reply = {**HINT, "reply": {"japanese": "カレーです。", "translation": "카레예요."}}
+    page.get_by_role("button", name="Try another").click()
+    expect(page.locator(".hint-reply")).to_contain_text("카레예요.")
+    assert "寿司が好きです。" in ai.last_prompt
+
+
+def test_a_failed_hint_can_be_tried_again(learner, ai, chat):
+    page = chat()
+    ai.reply = {}
+    ask_for_hint(page)
+    expect(page.get_by_role("alert").filter(has_text="Couldn't make a hint")).to_be_visible()
+    ai.reply = HINT
+    page.get_by_role("button", name="Try again").click()
+    expect(page.locator(".hint-reply")).to_contain_text("초밥을 좋아해요.")
+
+
+def test_a_key_word_can_be_saved(learner, ai, chat):
+    page = chat()
+    ask_for_hint(page)
+    page.locator("#hints").get_by_title("Save to My Words").click()
+    expect(page.locator("#hints [data-act=save] use")).to_have_attribute("href", "/static/icons.svg#check")
+    [word] = learner.get("/api/vocab").json()["vocab"]
+    assert (word["word"], word["reading"], word["meaning"]) == ("食べ物", "たべもの", "음식")
+
+
+def test_the_hint_button_lights_up_only_for_a_learner_who_is_stuck(learner, ai, chat):
+    page = chat()
+    button = page.locator("#hint-btn")
+    page.clock.run_for(19_000)
+    assert "nudge" not in button.get_attribute("class")
+    page.clock.run_for(1_000)
+    assert "nudge" in button.get_attribute("class")
+    expect(page.locator("#hints")).to_be_hidden()
+    page.locator("#chat-input").fill("す")
+    assert "nudge" not in button.get_attribute("class")
+    page.clock.run_for(60_000)
+    assert "nudge" not in button.get_attribute("class")
+
+
+def test_a_hint_fits_a_phone_and_leaves_the_question_visible(learner, ai, chat):
+    page = chat(viewport={"width": 360, "height": 640}, has_touch=True, is_mobile=True)
+    ask_for_hint(page)
+    expect(page.locator(".hint-reply")).to_be_visible()
+    page.evaluate("document.querySelectorAll('#hints details').forEach(d => d.open = true)")
+    for part in ("html", "#hints"):
+        wide, room = page.locator(part).evaluate("e => [e.scrollWidth, e.clientWidth]")
+        assert wide <= room, part
+    expect(page.locator(".msg.ai .bubble")).to_be_in_viewport()
+    expect(page.locator("#send-btn")).to_be_in_viewport()
+    page.get_by_role("button", name="Use this").click()
+    expect(page.locator("#chat-input")).not_to_be_focused()

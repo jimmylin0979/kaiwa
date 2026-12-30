@@ -152,15 +152,6 @@ def test_corrections_are_explained_in_the_support_language(learner, ai):
     assert_asked_for_korean_only(ai)
 
 
-def test_reply_hints_are_translated_into_the_support_language(learner, ai):
-    choose(learner, "ko")
-    sid, _ = learner_says(learner, ai, "こんにちは")
-    ai.reply = {"suggestions": [{"japanese": "はい", "translation": "네"}]}
-    hint = learner.post("/api/hint", json={"session_id": sid}).json()["suggestions"][0]
-    assert (hint["japanese"], hint["translation"]) == ("はい", "네")
-    assert_asked_for_korean_only(ai)
-
-
 def test_words_missing_from_the_dictionary_are_explained_in_the_support_language(learner, ai):
     choose(learner, "ko")
     ai.reply = {"meaning": "뜻", "notes": "설명", "example": "例です。", "example_translation": "예문"}
