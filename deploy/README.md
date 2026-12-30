@@ -42,12 +42,17 @@ people you share with. In the admin console, replace it with:
 ```bash
 systemctl --user status 'kaiwa@*'
 journalctl --user -u kaiwa@guest1 -f
-systemctl --user restart kaiwa@guest1      # after updating the code
+deploy/update.sh                           # bring every instance to the latest main
 ```
+
+`update.sh` stops before changing anything unless the checkout is a clean `main`.
+It copies each learner's data to `before-update/` in their data folder (the newest
+five are kept), then restarts one instance at a time, guests last, and stops at the
+first one that doesn't answer.
 
 To remove an instance: `systemctl --user disable --now kaiwa@guest1` and
 `tailscale serve --https=10001 off`. Its data stays in
 `~/.local/share/kaiwa/guest1`.
 
-`/source` serves the committed code (`git archive HEAD`), so commit changes
-before restarting instances that other people use.
+`/source` serves the committed code (`git archive HEAD`), so what runs must be
+committed. `update.sh` checks this; a manual restart doesn't.
