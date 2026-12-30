@@ -27,3 +27,11 @@ _Avoid_: Translation language, native language, UI language
 **Hint**:
 Teaching a learner asks for when they don't know how to reply to the tutor.
 _Avoid_: Suggestion, help
+
+**Starting out**:
+The level below JLPT N5, for a learner who may not read Japanese yet.
+_Avoid_: N6, absolute beginner
+
+**Warm-up**:
+A few phrases taught before a conversation, chosen so the learner can use them in it.
+_Avoid_: Lesson, tutorial

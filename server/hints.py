@@ -19,6 +19,11 @@ def build(raw) -> dict:
     }
 
 
+def phrases(raw) -> list:
+    """Up to three phrases to practise before a conversation."""
+    return _phrases(raw.get("phrases") if isinstance(raw, dict) else None, "japanese", "meaning")[:3]
+
+
 def _text(item, key: str) -> str:
     value = item.get(key) if isinstance(item, dict) else None
     return value.strip() if isinstance(value, str) else ""

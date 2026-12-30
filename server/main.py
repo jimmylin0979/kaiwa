@@ -294,6 +294,25 @@ async def create_session(req: Request):
     return {"session_id": session_id, "scenario": scen}
 
 
+@app.post("/api/sessions/{sid}/warmup")
+def session_warmup(sid: int):
+    """Phrases a starting-out learner can use in this session; none for anyone else."""
+    session = db.get_session(sid)
+    if not session:
+        return JSONResponse({"error": "no such session"}, status_code=404)
+    if (db.get_profile()["jlpt_level"] != prompts.STARTER
+            or session["mode"] not in ("free_chat", "roleplay", "lesson")):
+        return {"phrases": []}
+    prompt = prompts.WARMUP_PROMPT.format(scene=prompts.warmup_scene(session["scenario"]),
+                                          language=support_language_name())
+    try:
+        phrases = hints.phrases(llm.chat_json(prompt, llm_config()))
+    except Exception:
+        phrases = []  # the conversation starts without a warm-up
+    db.set_session_warmup(sid, [p["japanese"] for p in phrases])
+    return {"phrases": phrases}
+
+
 @app.get("/api/sessions/{sid}/messages")
 def session_messages(sid: int):
     msgs = db.get_messages(sid)
@@ -326,7 +345,7 @@ async def chat(req: Request):
     profile = db.get_profile()
     system = prompts.tutor_system_prompt(
         profile, session["mode"], session["scenario"],
-        db.recent_mistakes(), db.recent_vocab(), support_language(),
+        db.recent_mistakes(), db.recent_vocab(), support_language(), session["warmup"],
     )
 
     user_msg_id = None
@@ -382,7 +401,7 @@ async def correct(req: Request):
         return JSONResponse({"error": "no such message"}, status_code=404)
     level = db.get_profile()["jlpt_level"]
     result = await asyncio.to_thread(llm.chat_json,
-        prompts.CORRECTION_PROMPT.format(level=level, text=msg["text"],
+        prompts.CORRECTION_PROMPT.format(level=prompts.level_name(level), text=msg["text"],
                                          language=support_language_name()),
         llm_config(),
     )
@@ -424,7 +443,7 @@ async def hint(req: Request):
     seen = [r for r in body.get("avoid") or [] if isinstance(r, str)][-5:]
     level = db.get_profile()["jlpt_level"]
     prompt = (prompts.SAY_PROMPT if say else prompts.HINT_PROMPT).format(
-        level=level, level_guide=prompts.LEVEL_GUIDE.get(level, ""), say=say,
+        level=prompts.level_name(level), level_guide=prompts.LEVEL_GUIDE.get(level, ""), say=say,
         avoid=prompts.HINT_AVOID.format(replies=" / ".join(seen)) if seen else "",
         history=prompts.build_hint_history(db.get_messages(body["session_id"])),
         language=support_language_name())
@@ -565,7 +584,7 @@ def end_session(sid: int):
     summary = {}
     if any(m["role"] == "user" for m in msgs):
         summary = llm.chat_json(
-            prompts.SUMMARY_PROMPT.format(level=level, transcript=transcript[-4000:],
+            prompts.SUMMARY_PROMPT.format(level=prompts.level_name(level), transcript=transcript[-4000:],
                                           corrections="\n".join(corrections) or "none",
                                           language=languages.prompt_name(language)),
             llm_config(), num_predict=500,

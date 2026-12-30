@@ -25,7 +25,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     scenario TEXT,             -- JSON of scenario/custom roleplay used
     started_at REAL NOT NULL,
     ended_at REAL,
-    summary TEXT               -- JSON summary
+    summary TEXT,              -- JSON summary
+    warmup TEXT                -- JSON list of phrases taught before it started
 );
 CREATE TABLE IF NOT EXISTS messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -87,6 +88,9 @@ def init():
         columns = {r["name"] for r in c.execute("PRAGMA table_info(messages)")}
         if "translation_lang" not in columns:
             c.execute("ALTER TABLE messages ADD COLUMN translation_lang TEXT NOT NULL DEFAULT 'en'")
+        columns = {r["name"] for r in c.execute("PRAGMA table_info(sessions)")}
+        if "warmup" not in columns:
+            c.execute("ALTER TABLE sessions ADD COLUMN warmup TEXT")
         c.execute("INSERT OR IGNORE INTO profile (id) VALUES (1)")
 
 
@@ -145,7 +149,13 @@ def get_session(sid: int) -> dict | None:
         d = dict(r)
         d["scenario"] = json.loads(d["scenario"]) if d["scenario"] else None
         d["summary"] = json.loads(d["summary"]) if d["summary"] else None
+        d["warmup"] = json.loads(d["warmup"]) if d["warmup"] else []
         return d
+
+
+def set_session_warmup(sid: int, phrases: list):
+    with _conn() as c:
+        c.execute("UPDATE sessions SET warmup=? WHERE id=?", (json.dumps(phrases), sid))
 
 
 def end_session(sid: int, summary: dict):

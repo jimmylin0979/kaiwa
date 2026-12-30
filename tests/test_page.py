@@ -336,3 +336,109 @@ def test_a_hint_fits_a_phone_and_leaves_the_question_visible(learner, ai, chat):
     expect(page.locator("#send-btn")).to_be_in_viewport()
     page.get_by_role("button", name="Use this").click()
     expect(page.locator("#chat-input")).not_to_be_focused()
+
+
+WARMUP = {"phrases": [{"japanese": "コーヒーをください。", "meaning": "커피 주세요."}, {"japanese": "はい。", "meaning": "네."}]}
+
+
+@pytest.fixture
+def newcomer(learner, ai):
+    learner.put("/api/profile", json={"jlpt_level": "starter"})
+    ai.reply = lambda request: WARMUP if request.get("format") == "json" else "コーヒーですか。"
+    return learner
+
+
+def test_a_new_learner_can_choose_starting_out(kaiwa, open_page):
+    page = open_page()
+    page.locator("#ob-level").get_by_text("Starting out").click()
+    page.locator("#ob-start").click()
+    expect(page.locator("#onboard-modal")).to_be_hidden()
+    profile = kaiwa.get("/api/profile").json()
+    assert profile["jlpt_level"] == "starter"
+    assert (profile["settings"]["auto_translate"], profile["settings"]["romaji"]) == (True, True)
+
+
+def test_switching_to_starting_out_shows_what_it_turns_on(learner, open_page):
+    page = open_page()
+    tab(page, "settings")
+    expect(page.locator(TABS["settings"])).to_be_visible()
+    page.locator("#set-level").get_by_text("Starting out").click()
+    expect(page.locator("#set-autotranslate")).to_be_checked()
+    expect(page.locator("#set-romaji")).to_be_checked()
+    page.locator("#set-autotranslate").uncheck()  # their choice wins
+    page.locator("#save-settings").click()
+    expect(page.locator("#settings-saved")).to_be_visible()
+    settings = learner.get("/api/profile").json()["settings"]
+    assert (settings["auto_translate"], settings["romaji"]) == (False, True)
+
+
+def test_reading_aids_are_remembered(learner, ai, open_page):
+    ai.reply = "こんにちは。"
+    page = open_page()
+    page.locator("#card-free").click()
+    expect(page.locator(".act-trans")).to_have_count(1)
+    with page.expect_response("**/api/settings"):
+        page.locator("#tgl-romaji").check()
+    page.reload()
+    tab(page, "settings")
+    expect(page.locator(TABS["settings"])).to_be_visible()
+    page.locator("#save-settings").click()
+    expect(page.locator("#settings-saved")).to_be_visible()
+    settings = learner.get("/api/profile").json()["settings"]
+    assert (settings["romaji"], settings["furigana"]) == (True, True)
+
+
+def test_a_warm_up_comes_before_the_conversation(newcomer, open_page):
+    page = open_page()
+    page.locator("#card-free").click()
+    expect(page.locator(".warmup")).to_contain_text("koohii o kudasai.")
+    expect(page.locator(".msg")).to_have_count(0)
+    expect(page.locator(".composer")).to_be_hidden()
+    page.get_by_role("button", name="Start talking").click()
+    expect(page.locator(".msg.ai .act-trans")).to_have_count(1)
+    expect(page.locator(".composer")).to_be_visible()
+    expect(page.locator(".warmup")).to_contain_text("커피 주세요.")  # still there to look back at
+
+
+def test_a_warm_up_can_be_skipped_while_it_loads(newcomer, ai, open_page):
+    release = threading.Event()
+
+    def slowly(request):
+        if request.get("format") == "json":
+            release.wait(10)
+            return WARMUP
+        return "コーヒーですか。"
+    ai.reply = slowly
+    page = open_page()
+    page.locator("#card-free").click()
+    page.get_by_role("button", name="Skip").click()
+    with page.expect_response("**/warmup"):
+        release.set()
+    expect(page.locator(".msg.ai .act-trans")).to_have_count(1)
+    expect(page.locator(".warmup")).to_have_count(0)
+
+
+def test_a_failed_warm_up_goes_straight_to_the_conversation(newcomer, ai, open_page):
+    ai.reply = lambda request: {} if request.get("format") == "json" else "コーヒーですか。"
+    page = open_page()
+    page.locator("#card-free").click()
+    expect(page.locator(".msg.ai .act-trans")).to_have_count(1)
+    expect(page.locator(".composer")).to_be_visible()
+
+
+def test_other_levels_start_talking_at_once(learner, ai, open_page):
+    ai.reply = "こんにちは。"
+    page = open_page()
+    asked = []
+    page.on("request", lambda r: asked.append(r.url) if r.url.endswith("/warmup") else None)
+    page.locator("#card-free").click()
+    expect(page.locator(".msg.ai .act-trans")).to_have_count(1)
+    assert asked == []
+
+
+def test_a_warm_up_fits_a_phone(newcomer, open_page):
+    page = open_page(viewport={"width": 360, "height": 640}, has_touch=True, is_mobile=True)
+    page.locator("#card-free").click()
+    expect(page.get_by_role("button", name="Start talking")).to_be_visible()
+    wide, room = page.locator("#messages").evaluate("e => [e.scrollWidth, e.clientWidth]")
+    assert wide <= room

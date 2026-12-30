@@ -80,7 +80,7 @@ wizard: it checks your hardware, recommends a responsive model, and warms up in
 
 | Feature | How |
 |---|---|
-| 💬 **Free Chat** | Natural conversation with Kaiwa, your AI tutor, at your JLPT level (N5–N1) |
+| 💬 **Free Chat** | Natural conversation with Kaiwa, your AI tutor, at your JLPT level (N5–N1), or **Starting out** if you can't read Japanese yet: very short questions, translations on, and three phrases to warm up |
 | 📞 **Voice Call** | Real-time spoken conversation — just talk, no typing |
 | 🎬 **36 roleplay scenarios** | Ramen shop, job interview, izakaya, kōban, ryokan… |
 | 🎭 **Custom roleplay** | Define any scene, any roles |

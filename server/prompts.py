@@ -4,7 +4,14 @@ from datetime import datetime
 
 from . import languages
 
+STARTER = "starter"  # below JLPT N5: may not read kana yet
+
 LEVEL_GUIDE = {
+    STARTER: (
+        "Complete beginner who has just started and cannot read Japanese yet. "
+        "Use ONLY the most basic words (greetings, food, numbers, 好き, これ) in です/ます form, "
+        "at most 5 words per sentence. Prefer hiragana and katakana to kanji."
+    ),
     "N5": (
         "Absolute beginner (JLPT N5). Use ONLY very simple, short sentences (5-10 words). "
         "Use common everyday vocabulary, present/past plain forms and です/ます. "
@@ -27,6 +34,10 @@ LEVEL_GUIDE = {
         "idioms, and appropriate keigo. Do not simplify."
     ),
 }
+
+
+def level_name(level: str) -> str:
+    return "complete beginner, below JLPT N5" if level == STARTER else level
 
 
 _SCRIPT_RULES = {
@@ -55,7 +66,8 @@ def _time_of_day() -> str:
 
 
 def tutor_system_prompt(profile: dict, mode: str, scenario: dict | None,
-                        recent_mistakes: list, recent_vocab: list, support_language: str) -> str:
+                        recent_mistakes: list, recent_vocab: list, support_language: str,
+                        warmup: list = ()) -> str:
     level = profile.get("jlpt_level", "N5")
     name = profile.get("name") or "the student"
     interests = profile.get("interests") or ""
@@ -63,6 +75,12 @@ def tutor_system_prompt(profile: dict, mode: str, scenario: dict | None,
     fallback = "English"
     if support_language != languages.DEFAULT:
         fallback += f" or {languages.prompt_name(support_language)}"
+
+    length = ("- Reply in Japanese. Say ONE very short sentence, then ask ONE very short question that can be "
+              "answered with はい／いいえ or by picking one of two things you name (AですかBですか). "
+              "Never ask an open question (どう, なぜ, どんな).") if level == STARTER else (
+              "- Reply in Japanese. Keep replies SHORT: 1-3 sentences maximum, then usually ask a simple "
+              "follow-up question to keep the conversation going.")
 
     parts = [
         "You are Kaiwa (カイワ), a warm, patient, encouraging Japanese conversation tutor inside a language-learning app.",
@@ -74,7 +92,7 @@ def tutor_system_prompt(profile: dict, mode: str, scenario: dict | None,
         f"STUDENT LEVEL: {LEVEL_GUIDE.get(level, LEVEL_GUIDE['N5'])}",
         "",
         "CORE RULES:",
-        "- Reply in Japanese. Keep replies SHORT: 1-3 sentences maximum, then usually ask a simple follow-up question to keep the conversation going.",
+        length,
         "- Match the student's level strictly. Never write long paragraphs.",
         "- If the student makes a mistake, do NOT lecture. Naturally model the correct phrase in your reply (recasting), then continue the conversation.",
         f"- If the student writes in {fallback}, gently encourage Japanese: give them a simple Japanese phrase they could use, then continue.",
@@ -124,7 +142,7 @@ def tutor_system_prompt(profile: dict, mode: str, scenario: dict | None,
             "- Do NOT greet. Your first message contains ONLY: the title, the story, and the one-line invitation at the end. The story itself must not begin with a greeting word (no おはよう／こんにちは line).",
             (f"- Story topic: {topic}" if topic else
              "- No topic was given: invent a charming topic yourself, ideally connected to the student's interests."),
-            "- Story length by level: N5 ≈ 5-7 short simple sentences; N4 ≈ 7-9; N3 ≈ 9-12; N2/N1 ≈ 12-15 richer sentences.",
+            "- Story length by level: complete beginner ≈ 3-4 very short sentences; N5 ≈ 5-7 short simple sentences; N4 ≈ 7-9; N3 ≈ 9-12; N2/N1 ≈ 12-15 richer sentences.",
             f"- SCRIPT RULE: {_SCRIPT_RULES.get(script, _SCRIPT_RULES['normal'])}",
             "- Format of the first message: a short Japanese title on the first line, then the story. No translation, no vocabulary list, no explanations.",
             "- End the first message with ONE short line inviting the student to say when they finished reading (e.g. 読み終わったら「読んだよ」と言ってね！).",
@@ -152,6 +170,13 @@ def tutor_system_prompt(profile: dict, mode: str, scenario: dict | None,
             "- If they have no topic, ask about their day, hobbies, or plans.",
         ]
 
+    if warmup:
+        parts += [
+            "",
+            f"WARM-UP — the student has just practised these phrases: {' / '.join(warmup)} "
+            "These are the STUDENT's lines, never yours. Open with something they can answer with one of them. "
+            "Do not mention the warm-up.",
+        ]
     if recent_mistakes:
         ms = "; ".join(f"「{m['original']}」→「{m['corrected']}」" for m in recent_mistakes[:5])
         parts += [
@@ -243,6 +268,27 @@ Return ONLY JSON:
 }}
 Rules:
 """ + _HINT_RULES + "\n"
+
+WARMUP_PROMPT = """A complete beginner, who cannot read Japanese yet, is about to have a short Japanese conversation with a tutor.
+{scene}
+
+Teach them 3 phrases THEY can say in it. Each is at most 5 words, very common, and useful early in the conversation. Make them different:
+1. what the learner most needs to say for the main thing they do there (ordering something, asking a price, saying what they like)
+2. an answer to a yes/no question
+3. a way to say they didn't understand
+Use only things that are true for anyone: never invent a job, age or nationality for them.
+Return ONLY JSON, with no romaji: {{"phrases": [{{"japanese": "the phrase", "meaning": "what it means, in {language}"}}]}}"""
+
+
+def warmup_scene(scenario: dict | None) -> str:
+    if not scenario:
+        return "It is a free chat: greetings, how they are, what they like."
+    lines = [f"Topic: {scenario.get('title', '')}", f"About: {scenario.get('description', '')}",
+             f"The learner plays: {scenario.get('user_role', '')}",
+             f"Goals: {'; '.join(scenario.get('objectives', []))}",
+             f"Useful words: {', '.join(scenario.get('target_vocab', []))}"]
+    return "\n".join(line for line in lines if not line.endswith(": "))
+
 
 WORD_PROMPT = """You are a dictionary for people learning Japanese. Explain this word in {language}, as used in the sentence.
 Word: {word}
