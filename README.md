@@ -86,7 +86,7 @@ wizard: it checks your hardware, recommends a responsive model, and warms up in
 | 🎭 **Custom roleplay** | Define any scene, any roles |
 | 📖 **10 guided lessons** | Structured mini-lessons (greetings → keigo) |
 | ✏️ **Live corrections** | Every message checked; mistakes explained in your language & remembered — and correctly-used advanced kanji gets praised, not "corrected" |
-| 💡 **Hints** | Stuck? Get 3 suggested replies at your level |
+| 💡 **Hints** | Stuck? See what your tutor said and learn a reply piece by piece, or write what you want to say in your own language |
 | ふ **Furigana / romaji / translation** | Toggle per conversation, tap any word for its meaning |
 | 🌐 **Support language** | Read translations and explanations in English, 繁體中文, 简体中文 or 한국어 |
 | 📚 **Dictionary** | JMdict (490k+ entries) — tap words in chat, or search Japanese/English in the Dictionary tab. Fully offline in English; other support languages are translated by your AI once and remembered |

@@ -201,16 +201,48 @@ TRANSLATE_PROMPT = """Translate this Japanese text to natural {language}. Return
 
 Japanese: {text}"""
 
-HINT_PROMPT = """You are helping a Japanese learner (level {level}) who is stuck in a conversation.
+_HINT_REPLY = """"reply": {{"japanese": "the reply", "translation": "its meaning in {language}", "parts": [{{"japanese": "a piece of the reply", "meaning": "what this piece means or does, in {language}"}}]}},
+  "pattern": {{"japanese": "the reply's sentence pattern with 〜 for the part that can change", "meaning": "the pattern's meaning in {language}", "swaps": [{{"japanese": "another word that fits 〜", "meaning": "its meaning in {language}"}}]}}"""
+
+_HINT_RULES = """- The reply is ONE short sentence at the learner's level ({level_guide}).
+- "parts" cuts the reply into 2-5 small pieces, in order. Joined together they are exactly the reply. Keep particles as their own piece.
+- The pattern has exactly one 〜, and "swaps" has 3 words that fit there.
+- Everything the learner reads as an explanation is in {language}. No romaji."""
+
+HINT_PROMPT = """You are helping a Japanese learner (level {level}) who doesn't know how to reply in a conversation.
 Here are the last few messages (the learner speaks next):
 
 {history}
 
-Suggest 3 different natural replies the learner could say next, at their level ({level_guide}).
-Vary them: one simple/safe, one that asks a question back, one slightly more expressive.
-"translation" is the meaning of the reply in {language}.
+Explain the tutor's last message, then teach ONE simple reply to it.{avoid}
 Return ONLY JSON:
-{{"suggestions": [{{"japanese": "...", "translation": "..."}}, {{"japanese": "...", "translation": "..."}}, {{"japanese": "...", "translation": "..."}}]}}"""
+{{
+  "meaning": "what the tutor's last message means, in {language}",
+  "words": [{{"word": "a key word from the tutor's last message, as written there", "meaning": "its meaning in {language}"}}],
+  """ + _HINT_REPLY + """,
+  "others": [{{"japanese": "a different reply", "translation": "its meaning in {language}"}}]
+}}
+Rules:
+""" + _HINT_RULES + """
+- "words" has the 2-3 words the learner needs to understand the message.
+- "others" has 2 replies: one that asks a question back, one slightly more expressive."""
+
+HINT_AVOID = """
+They have already seen these replies, so teach a different one: {replies}"""
+
+SAY_PROMPT = """You are helping a Japanese learner (level {level}) in a conversation.
+Here are the last few messages (the learner speaks next):
+
+{history}
+
+The learner wants to say this, in their own words: {say}
+Teach them how to say it in natural Japanese that fits the conversation. If it is too hard for their level, use a simpler way to say the same thing.
+Return ONLY JSON:
+{{
+  """ + _HINT_REPLY + """
+}}
+Rules:
+""" + _HINT_RULES + "\n"
 
 WORD_PROMPT = """You are a dictionary for people learning Japanese. Explain this word in {language}, as used in the sentence.
 Word: {word}

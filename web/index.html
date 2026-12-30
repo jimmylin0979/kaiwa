@@ -84,9 +84,11 @@
         </div>
       </header>
       <div id="messages"></div>
-      <div id="hints" class="hints hidden"></div>
+      <div id="hints" class="hints hidden" role="region" aria-label="Hint"></div>
+      <div class="hint-bar">
+        <button id="hint-btn" class="hint-btn" aria-expanded="false" aria-controls="hints"><svg class="icon"><use href="/static/icons.svg#lightbulb"/></svg> Not sure what to say?</button>
+      </div>
       <footer class="composer">
-        <button id="hint-btn" class="icon-btn big" title="Suggest replies"><svg class="icon"><use href="/static/icons.svg#lightbulb"/></svg></button>
         <button id="mic-btn" class="icon-btn big mic" title="Click to speak"><svg class="icon"><use href="/static/icons.svg#mic"/></svg></button>
         <input id="chat-input" type="text" placeholder="Type in Japanese (or English)…" autocomplete="off">
         <button id="send-btn" class="icon-btn big send" title="Send"><svg class="icon"><use href="/static/icons.svg#send-horizontal"/></svg></button>

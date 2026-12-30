@@ -35,6 +35,7 @@ def is_kana(c: str) -> bool:
 _VERBISH = ("動詞", "形容詞", "助動詞", "接尾辞")
 _NO_GLUE = ("です", "でしょ", "でしょう", "だ", "だろう")
 _PARTICLE_KANA = {"は": "ワ", "へ": "エ", "を": "オ"}
+_GREETING_KANA = {"こんにちは": "コンニチワ", "こんばんは": "コンバンワ"}  # end in the particle は
 
 
 def romaji(text: str) -> str:
@@ -48,7 +49,9 @@ def romaji(text: str) -> str:
         words, prev_pos = [], ""  # words: kana per output word
         for surface, kana, pos in _tokenize(text):
             k = kana or surface
-            if pos == "助詞" and surface in _PARTICLE_KANA:
+            if surface in _GREETING_KANA:
+                k = _GREETING_KANA[surface]
+            elif pos == "助詞" and surface in _PARTICLE_KANA:
                 k = _PARTICLE_KANA[surface]  # は→wa, へ→e, を→o
             if not k.strip():
                 prev_pos = pos
@@ -109,6 +112,14 @@ _READING_OVERRIDES = {"私": "ワタシ", "日本": "ニホン"}
 
 def _tokenize(text: str):
     """Yield (surface, reading_katakana_or_None, pos)."""
+    tokens = list(_raw_tokens(text))
+    for (surface, kana, pos), following in zip(tokens, [t[0] for t in tokens[1:]] + [""]):
+        if surface == "何" and following in ("が", "を", "に", "も"):
+            kana = "ナニ"  # the dictionary says ナン, which is only right before です, の, で…
+        yield surface, kana, pos
+
+
+def _raw_tokens(text: str):
     _init_backend()
     if _backend == "fugashi":
         prev_pos2 = ""

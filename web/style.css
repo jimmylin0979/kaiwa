@@ -183,18 +183,45 @@ ruby rt { font-size: .5em; color: var(--accent); font-weight: 600; }
 .typing span:nth-child(2) { animation-delay: .2s; } .typing span:nth-child(3) { animation-delay: .4s; }
 @keyframes blink { 0%, 80%, 100% { opacity: .25 } 40% { opacity: 1 } }
 
-.hints { padding: 10px 24px; max-width: 860px; margin: 0 auto; width: 100%; display: flex; gap: 8px; flex-wrap: wrap; }
-.hint-card {
-  background: var(--indigo-soft); border: 1px solid #d8d8f0; border-radius: 12px;
-  padding: 9px 13px; cursor: pointer; font-size: .88rem; transition: transform .1s;
+.hint-bar { max-width: 860px; margin: 0 auto; width: 100%; padding: 6px 24px 0; }
+.hint-btn {
+  border: 1px solid #d8d8f0; background: var(--indigo-soft); color: var(--indigo);
+  border-radius: 999px; padding: 8px 14px; font-size: .84rem; font-weight: 600;
 }
-.hint-card:hover { transform: translateY(-1px); }
-.hint-card .en { color: var(--sub); font-size: .74rem; display: block; }
-.hint-close {
-  align-self: center; background: none; border: none; padding: 6px;
-  color: var(--sub); cursor: pointer; display: flex;
+.hint-btn.nudge { animation: nudge 1.6s ease-in-out 3; box-shadow: 0 0 0 4px var(--indigo-soft); border-color: var(--indigo); }
+@keyframes nudge { 50% { box-shadow: 0 0 0 8px var(--indigo-soft); } }
+@media (prefers-reduced-motion: reduce) { .hint-btn.nudge { animation: none; } }
+
+.hints {
+  max-width: 812px; margin: 0 auto; width: calc(100% - 48px); padding: 14px 16px;
+  max-height: 46vh; max-height: 46dvh; flex-shrink: 0; overflow-y: auto; overscroll-behavior: contain;
+  background: var(--panel); border: 1px solid #d8d8f0; border-radius: 16px;
 }
-.hint-close:hover { color: var(--ink); }
+.hints h4 { font-size: .74rem; color: var(--sub); margin-bottom: 4px; }
+.hints section, .hints details { margin-bottom: 14px; }
+.hints summary { cursor: pointer; font-size: .88rem; font-weight: 600; color: var(--indigo); padding: 6px 0; }
+.hint-status { font-size: .88rem; color: var(--sub); margin-bottom: 10px; }
+.hint-meaning { font-size: .98rem; margin-bottom: 8px; }
+.hint-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.hint-main .ph-jp { font-size: 1.3rem; font-weight: 700; }
+.hint-piece { position: relative; background: var(--indigo-soft); border-radius: 10px; padding: 7px 11px; }
+.hint-piece:has(.icon-btn) { padding-right: 46px; }
+.hint-piece .icon-btn { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); background: none; border: none; }
+.ph-jp, .ph-romaji, .ph-mean { display: block; }
+.ph-jp { line-height: 1.9; }
+.ph-jp .tok { cursor: inherit; }
+.ph-romaji { font-size: .78rem; color: var(--sub); }
+.ph-mean { font-size: .84rem; }
+.hint-other {
+  display: block; width: 100%; text-align: left; margin-top: 6px; padding: 8px 12px;
+  background: var(--indigo-soft); border: 1px solid transparent; border-radius: 10px; font-size: 1rem; color: var(--ink);
+}
+.hint-other:hover { border-color: var(--indigo); }
+.hint-say label { font-size: .82rem; color: var(--sub); }
+.hint-say div { display: flex; gap: 8px; margin-top: 5px; }
+.hint-say input { flex: 1; min-width: 0; padding: 9px 12px; border: 2px solid var(--border); border-radius: 10px; font-size: 16px; outline: none; background: var(--bg); }
+.hint-say input:focus { border-color: var(--accent); }
+.hint-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 
 .offline-bar {
   position: fixed; top: calc(10px + env(safe-area-inset-top)); left: 12px; right: 12px; z-index: 80;
@@ -583,7 +610,8 @@ ruby rt { font-size: .5em; color: var(--accent); font-weight: 600; }
   .reading-opts input { width: 20px; height: 20px; }
   #messages { padding: 16px 12px; }
   .msg { max-width: 92%; }
-  .hints { padding: 8px 12px; }
+  .hint-bar { padding: 6px 12px 0; }
+  .hints { width: calc(100% - 24px); padding: 12px; }
   .composer { padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); gap: 7px; }
   .resume-pill { bottom: calc(76px + env(safe-area-inset-bottom)); max-width: min(280px, calc(100vw - 36px)); }  /* above the tab bar */
   #resume-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
